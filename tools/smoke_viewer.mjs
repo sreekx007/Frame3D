@@ -5,7 +5,8 @@
 // Not part of tools/run_checks.sh: it needs network access to the CDN and
 // a Chromium, and the gate must not fail because a container is offline.
 //
-//   node tools/smoke_viewer.mjs [screenshot.png]
+//   node tools/smoke_viewer.mjs [screenshot.png] [query] [WxH]
+//   e.g. ... shot.png 'bundle=examples/x.json' 390x844
 //
 // THREE_LOCAL=<dir> serves the pinned CDN URLs from a local copy of the
 // same three.js npm package (`npm pack three@0.187.0`, extracted; <dir> is
@@ -40,10 +41,12 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end(); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/index.html`;
+const query = process.argv[3] ? `?${process.argv[3]}` : '';
+const url = `http://127.0.0.1:${server.address().port}/index.html${query}`;
+const [vw, vh] = (process.argv[4] ?? '900x600').split('x').map(Number);
 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+const page = await browser.newPage({ viewport: { width: vw, height: vh } });
 const errors = [];
 
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0/';
@@ -64,7 +67,21 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => window.__frame3d?.ready === true, null, { timeout: 30000 });
   info = await page.evaluate(() => window.__frame3d);
+  if (info.error) errors.push(`viewer reported: ${info.error}`);
   ok = errors.length === 0;
+  if (process.env.SMOKE_VIEW) {
+    await page.click(`[data-view="${process.env.SMOKE_VIEW}"]`);
+    await page.waitForTimeout(300);
+  }
+  if (process.env.SMOKE_CHECK) {
+    for (const layer of process.env.SMOKE_CHECK.split(',')) await page.check(`[data-layer="${layer}"]`);
+    await page.waitForTimeout(200);
+  }
+  if (process.env.SMOKE_TAP) {
+    const [x, y] = process.env.SMOKE_TAP.split(',').map(Number);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(200);
+  }
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 } catch (e) {
   errors.push(String(e));
@@ -73,7 +90,8 @@ await browser.close();
 server.close();
 
 if (ok) {
-  console.log(`smoke_viewer: OK -- three.js r${info.three}, no console errors`);
+  console.log(`smoke_viewer: OK -- three.js r${info.three}, ` +
+              `${info.bundle ? `${info.members} members from ${info.bundle}, ` : ''}no console errors`);
 } else {
   console.log('smoke_viewer: FAILED');
   for (const e of errors) console.log('  ' + e);

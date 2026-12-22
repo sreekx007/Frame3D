@@ -625,6 +625,16 @@ costs milliseconds and keeps a large model's results file small.
 
 ### 8.5 Viewer bundle (D15)
 
+**Geometry preview (viewer slice 1, 22 Dec 2026).** Before any analysis
+exists, `frame3d/viz/preview.py` writes a reduced bundle with
+`kind: "geometry-preview"`: nodes, members with their local frames,
+section outlines (sharp-cornered, `frame3d/section/outline.py`) and
+supports, with arrays as plain JSON lists and no results. The viewer checks
+`kind`, so a preview is never read as results. `tools/preview_bundle.py
+MODEL.yaml` writes one into `viewer/examples/` and lists it in
+`viewer/examples/index.json`, which drives the viewer's example picker.
+Everything in that folder is public on GitHub Pages (D14).
+
 Written by `viz` from a results directory, read by `viewer/src/bundle`.
 One JSON header plus one little-endian binary blob of Float32 and Uint32
 arrays (the glTF pattern: the header describes, the blob holds numbers).

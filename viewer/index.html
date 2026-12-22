@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Frame3D Viewer</title>
+<meta name="claude:search" content="A 3D viewer for structural beam frames. Members are drawn as their true cross sections extruded along each line, with plan, front, side and 3D views, labels, local axes and tap-to-inspect member details. Similar to the model view of a structural analysis program.">
 <!--
   Frame3D web viewer (spec docs/FRAME3D_SPEC.md section 8.3).
 
@@ -19,20 +20,115 @@
 }
 </script>
 <style>
-  :root { --bg: #f6f7f9; --fg: #1d232b; --muted: #5b6573; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #14181d; --fg: #e6e9ee; --muted: #9aa4b2; }
+  :root {
+    --bg: #f4f6f8; --panel: #ffffffe6; --fg: #1d232b; --muted: #5b6573;
+    --line-ui: #d5dbe2; --accent: #2e6fd8; --accent-fg: #ffffff;
+    --member: #8fa3b8; --edge: #2b3440; --line: #c0392b; --support: #d68910;
+    --error: #b3261e;
   }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
-               font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-          touch-action: none; }
-  #status { position: fixed; left: 12px; bottom: 12px; color: var(--muted); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161b; --panel: #1b2128e6; --fg: #e6e9ee; --muted: #9aa4b2;
+      --line-ui: #2c343e; --accent: #5b93f0; --accent-fg: #0b0e12;
+      --member: #7b8fa5; --edge: #0b0e12; --line: #ff6b5a; --support: #f0a830;
+      --error: #ff8a80;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161b; --panel: #1b2128e6; --fg: #e6e9ee; --muted: #9aa4b2;
+    --line-ui: #2c343e; --accent: #5b93f0; --accent-fg: #0b0e12;
+    --member: #7b8fa5; --edge: #0b0e12; --line: #ff6b5a; --support: #f0a830;
+    --error: #ff8a80;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg);
+               color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* The drawing area starts below the toolbar; --bar is set from the
+     toolbar's real height (main.js), since it wraps on narrow screens. */
+  #stage { position: fixed; left: 0; right: 0; bottom: 0; top: var(--bar, 0px); }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  #panes { position: absolute; inset: 0; pointer-events: none; display: none;
+           grid-template: 1fr 1fr / 1fr 1fr; }
+  #panes.on { display: grid; }
+  #panes > div { border: 0.5px solid var(--line-ui); padding: 6px 8px;
+                 color: var(--muted); font-size: 12px; font-weight: 600; }
+  .lbl { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 4px;
+         border-radius: 3px; white-space: nowrap; transform: translateY(-14px); }
+  .lbl.node { color: var(--fg); background: var(--panel); border: 1px solid var(--line-ui); }
+  .lbl.member { color: var(--accent); font-weight: 600; background: var(--panel);
+                border: 1px solid var(--line-ui); }
+
+  header { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap;
+           gap: 6px 12px; align-items: center; padding: 8px 12px;
+           padding-top: max(8px, env(safe-area-inset-top));
+           background: var(--panel); border-bottom: 1px solid var(--line-ui);
+           backdrop-filter: blur(6px); }
+  #title { font-weight: 600; min-width: 0; overflow: hidden;
+           text-overflow: ellipsis; white-space: nowrap; flex: 1 1 200px; }
+  .group { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  button, select { font: inherit; color: var(--fg); background: transparent;
+                   border: 1px solid var(--line-ui); border-radius: 6px;
+                   padding: 6px 10px; min-height: 34px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg);
+                                border-color: var(--accent); }
+  label.tog { display: inline-flex; gap: 4px; align-items: center; padding: 4px 6px;
+              color: var(--muted); cursor: pointer; user-select: none; }
+  select { max-width: 100%; }
+
+  #info { position: fixed; right: 12px; bottom: 40px; margin: 0; padding: 10px 12px;
+          display: grid; grid-template-columns: auto auto; gap: 2px 12px;
+          background: var(--panel); border: 1px solid var(--line-ui); border-radius: 8px;
+          max-width: calc(100% - 24px); }
+  #info[hidden] { display: none; }
+  #info dt { color: var(--muted); }
+  #info dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #status { position: fixed; left: 12px; right: 12px;
+            bottom: max(10px, env(safe-area-inset-bottom)); color: var(--muted);
+            font-size: 12px; pointer-events: none; }
+  #status.error { color: var(--error); }
+
+  /* Phone: the four-pane layout is too small to read (spec 8.3). */
+  @media (max-width: 700px) {
+    [data-view="quad"] { display: none; }
+    label.tog { padding: 4px 2px; }
+    button { padding: 6px 8px; }
+  }
 </style>
 </head>
 <body>
-<canvas id="view"></canvas>
-<div id="status">Frame3D viewer · F0 skeleton · no bundle loaded</div>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="labels"></div>
+  <!-- Pane titles for the four-pane view; order matches scene.js QUAD. -->
+  <div id="panes" aria-hidden="true">
+    <div>Plan</div><div>3D</div><div>Front</div><div>Side</div>
+  </div>
+</div>
+
+<header>
+  <div id="title">Frame3D</div>
+  <select id="example" aria-label="Example model" hidden></select>
+  <div class="group" role="group" aria-label="View">
+    <button data-view="iso">3D</button>
+    <button data-view="plan">Plan</button>
+    <button data-view="front">Front</button>
+    <button data-view="side">Side</button>
+    <button data-view="quad">4 views</button>
+    <button id="fit" title="Fit model to view">Fit</button>
+  </div>
+  <div class="group" role="group" aria-label="Show">
+    <label class="tog"><input type="checkbox" data-layer="solid" checked> Solid</label>
+    <label class="tog"><input type="checkbox" data-layer="edges" checked> Edges</label>
+    <label class="tog"><input type="checkbox" data-layer="lines"> Centrelines</label>
+    <label class="tog"><input type="checkbox" data-layer="triads"> Local axes</label>
+    <label class="tog"><input type="checkbox" data-layer="labels" checked> Labels</label>
+    <label class="tog"><input type="checkbox" data-layer="supports" checked> Supports</label>
+  </div>
+</header>
+
+<dl id="info" hidden></dl>
+<div id="status">Loading…</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
