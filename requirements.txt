@@ -1,0 +1,29 @@
+# frame3d Python dependencies.
+#
+# numpy and scipy are pinned to the versions the slay programs' runs were
+# verified on (sreekx007/Slay-Overbend-analysis-program.-Version-1.5,
+# requirements.txt), so one interpreter can run both programs.
+#
+# The packages under "unpinned" are not imported by anything yet. Each is
+# pinned by the task card that first imports it, to the version that card's
+# VERIFY numbers were produced on -- an unpinned dependency is a number
+# nobody can reproduce later.
+#
+#   F2 section     -> sectionproperties (brings shapely)
+#   F7 3D viewer   -> pyvista, pyvistaqt, PySide6
+#   F7 HTML export -> trame, trame-vtk, trame-vuetify
+#   F8 sheets      -> matplotlib
+numpy==2.4.6
+scipy==1.17.1
+PyYAML
+pytest
+
+# unpinned until first use
+matplotlib
+sectionproperties
+pyvista
+pyvistaqt
+PySide6
+trame
+trame-vtk
+trame-vuetify

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Results are generated and reproducible from a model file plus the pinned
+# versions in requirements.txt; the model files are what is versioned.
+results/
