@@ -10,9 +10,11 @@
 # nobody can reproduce later.
 #
 #   F2 section     -> sectionproperties (brings shapely)
-#   F7 3D viewer   -> pyvista, pyvistaqt, PySide6
-#   F7 HTML export -> trame, trame-vtk, trame-vuetify
 #   F8 sheets      -> matplotlib
+#
+# The 3D viewer is JavaScript (viewer/) and has no Python dependency. Its
+# one library, three.js, is pinned by URL in viewer/index.html. Its tests
+# need Node 18+ (`node --test`), nothing from npm.
 numpy==2.4.6
 scipy==1.17.1
 PyYAML
@@ -21,9 +23,3 @@ pytest
 # unpinned until first use
 matplotlib
 sectionproperties
-pyvista
-pyvistaqt
-PySide6
-trame
-trame-vtk
-trame-vuetify

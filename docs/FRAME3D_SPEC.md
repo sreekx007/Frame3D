@@ -1,6 +1,6 @@
 # frame3d — linear elastic 3D frame analysis · specification
 
-**Status:** v1 specification · F0 skeleton built · 10 Dec 2026
+**Status:** v1 specification · F0 skeleton built · 10 Dec 2026 · viewer revised to own web viewer (three.js) 22 Dec 2026
 **Repository:** `sreekx007/Frame3D` · **Package:** `frame3d/` · **Registry:** `frame3d/_layers.py`
 **Gate:** `tools/run_checks.sh`
 
@@ -32,8 +32,9 @@ shares no code.
 | Model features | Member end releases, rigid end offsets, roll angle / reference vector, supports with fixity, springs and prescribed displacement |
 | Loads | Nodal forces and moments; member point loads; uniform and linearly varying full-span distributed loads (local or global direction); self-weight |
 | Post | End forces; N, Vy, Vz, T, My, Mz diagrams; deflected shape; section σx, τ and von Mises at any station; equilibrium check |
-| 3D viewer | PyVista + Qt: extruded true sections, deformed shape, force diagrams, stress contours; static HTML export for phone viewing |
-| 2D viewer | Option A: PyVista 2×2 — plan, front elevation, side elevation, isometric |
+| 3D viewer | Own web viewer (HTML + JavaScript, three.js for rendering): extruded true sections, deformed shape, force diagrams, stress contours, section stress panel; runs in a desktop or phone browser |
+| 2D viewer | Four orthographic cameras in the same viewer — plan, front elevation, side elevation, isometric |
+| Hosting | GitHub Pages (public) and claude.ai artifact (private) |
 | Report sheets | Option B: matplotlib — three projected views per sheet, PNG and PDF |
 | IO | YAML model file in; `.npz` + `.json` results out; CLI |
 
@@ -45,8 +46,7 @@ shares no code.
 | Shear-centre eccentricity | `element` | Channels and angles: torsion caused by transverse load not shown |
 | Linear buckling (K_g), modal (M) | `solve` | none for static results |
 | Geometric or material nonlinearity | — | not planned; frame3d is elastic by definition |
-| Plotly interactive sheets (option C) | `viz` | Phone viewing is HTML export only in v1 |
-| trame web app | `viz`, `entry` | Phone viewing is static in v1: no picking, no re-run |
+| Running the analysis from the browser | `viewer/` + a server | The viewer only displays results; the analysis runs in Python, locally or in a cloud session |
 | Partial-span distributed loads, thermal loads | `element` | Must be modelled with extra nodes or equivalent nodal loads |
 
 ---
@@ -61,17 +61,19 @@ first implements each one starts.
 |---|---|---|---|
 | D1 | Python; numpy and scipy at the versions pinned in the root `requirements.txt` | agreed | Same interpreter as the rest of the repo; one numpy version for both programs |
 | D2 | Own repository, `sreekx007/Frame3D` (revised 22 Dec 2026; was a `frame3d/` package inside the slay repo) | agreed | No shared code with slay, so nothing gained by sharing its repository |
-| D3 | Desktop viewer: PyVista + Qt (`pyvistaqt`) | agreed | Pure Python, VTK contouring, picking, clipping |
+| D3 | **Own web viewer**: HTML + JavaScript, rendering by three.js 0.187.0 (revised 22 Dec 2026; was PyVista + Qt) | agreed | One viewer for desktop and phone; full control of the interface; the frame-specific part (extrusion, stress colouring) is ours in every option, so a heavy viewer library bought little (section 8.3) |
 | D4 | Timoshenko 12-DOF element; EB = Φ → 0; warping deferred | agreed | One element covers both theories (section 6.1) |
 | D5 | v1 is linear static; buckling and modal in v2 | agreed | Validates the stiffness path before anything is built on it |
 | D6 | Own solver; sectionproperties for sections; OpenSeesPy for validation only | agreed | The element must be fully understood; the section FE is a separate, well-tested problem |
-| D7 | 2D viewer option A: PyVista 2×2 | agreed | Reuses the 3D scene; no second renderer |
+| D7 | 2D viewer: four orthographic cameras over one scene in the web viewer (revised 22 Dec 2026; was a PyVista 2×2) | agreed | Same scene, no second renderer |
 | D8 | Report sheets option B: matplotlib | agreed | Already pinned; vector PDF output |
-| D9 | Phone viewing in v1 by static HTML export; trame in v2 | agreed | Zero infrastructure for v1 |
+| D9 | Phone viewing is native: the viewer is a web page (revised 22 Dec 2026; was static HTML export) | agreed | Follows from D3 |
 | D10 | Boundary conditions by partition, not penalty | proposed | Reactions exact; no penalty-size tuning; prescribed displacements exact |
 | D11 | The element works in the section's **principal** axes; user-facing local axes are the section's geometric axes | proposed | Uncoupled bending for angles and other asymmetric sections, with the user's orientation untouched (section 4.3) |
 | D12 | Section stress by superposing six precomputed unit-resultant fields | proposed | One section FE solve per section, not per station per case (section 8.2) |
 | D13 | Results as `.npz` arrays + `.json` manifest | proposed | No new dependency (h5py); diffable manifest |
+| D14 | Hosting both ways: GitHub Pages from `sreekx007/Frame3D` for the viewer and any results cleared for public view; claude.ai artifact for private results | agreed 22 Dec 2026 | The repository is public, so Pages is free but **everything on it is public**; an artifact is private by default |
+| D15 | The viewer reads a **viewer bundle** (section 8.5), not the `.npz` results, and does the extrusion and the D12 stress superposition itself, in JavaScript | proposed | A bundle of per-vertex stresses for every case would be tens of MB, too large for a phone; frames, section loops, unit fields and station resultants are a few MB. The cost is that two pieces of arithmetic exist in two languages, which V14 pins against each other |
 
 ---
 
@@ -90,11 +92,15 @@ first implements each one starts.
 | 4 | `assemble` | DOF numbering, sparse K and F, springs, BC partition | — |
 | 5 | `solve` | Factorise, back-substitute, reactions, combinations, mechanism detection | — |
 | 6 | `post` | End forces, station diagrams, deflected shape, section stress, equilibrium check | — |
-| 7 | `viz` | 3D viewer, 2×2 viewer, report sheets, section panel, HTML export | pyvista, pyvistaqt, vtk, Qt, trame, matplotlib |
+| 7 | `viz` | Viewer bundle writer (8.5), report sheets (matplotlib) | matplotlib |
 | 8 | `entry` | YAML reader, results file, CLI | — |
 
 Each layer's `__init__.py` states its contract: what it owns, what it does
 not own, its frame, and whether it may run a workflow.
+
+The web viewer is **not** a Python layer. It lives in `viewer/` at the repo
+root, in JavaScript, and its only input is the viewer bundle that `viz`
+writes. Its own module structure and rule are in section 8.3.
 
 ### 3.2 The two linter rules
 
@@ -106,8 +112,8 @@ it checks) and enforces:
 2. **Third-party confinement.** Each heavy package is allowed only at or
    above a named layer (`THIRD_PARTY_MIN_LAYER`). Consequence: everything up
    to and including `post` runs headless with numpy, scipy and
-   sectionproperties only. A batch study or a CI run never pulls in VTK or
-   Qt because a low-level module imported a plotting helper.
+   sectionproperties only. A batch study or a CI run never pulls in a
+   plotting library because a low-level module imported a helper.
 
 `frame3d/tests/test_skeleton.py` shows each rule failing on a planted
 violation, and the rules passing legal imports. A linter that has only ever
@@ -120,7 +126,8 @@ seen a clean tree cannot be told apart from one that does nothing.
     ─assemble→ K_ff, K_fr, K_rf, K_rr, F_f, F_r per case
     ─solve→ U, R per case (and per combination by superposition)
     ─post→ end forces, station resultants, deflected shape, section stress
-    ─viz→ 3D scene, 2×2 view, sheets          ─entry→ results/ on disk
+    ─viz→ viewer bundle, report sheets        ─entry→ results/ on disk
+    viewer bundle ─viewer/ (JavaScript, browser)→ 3D and orthographic views
 
 `post` returns arrays only. If `viz` needs a number, `post` computes it;
 `viz` never does arithmetic on structural quantities beyond scaling for
@@ -307,8 +314,8 @@ The mesh built for the property analysis is stored with the section and
 reused twice:
 
 * by `post`, for stress recovery (section 8.2);
-* by `viz`, whose extrusion outline is the **boundary node loop of that
-  mesh**, so that the 3D stress contour sits exactly on nodes where stress
+* by the viewer (via the bundle, 8.5), whose extrusion outline is the
+  **boundary node loop of that mesh**, so that the 3D stress contour sits exactly on nodes where stress
   was computed, with no interpolation from a different outline.
 
 ### 5.4 One `Section` object per section definition
@@ -505,13 +512,42 @@ station per case. Then
 V10 checks the superposition against direct sectionproperties calls to
 round-off.
 
-### 8.3 Viewers
+### 8.3 Viewer (D3, D7, D15)
 
-All in `viz`. Colour maps: a perceptually uniform sequential map for
-magnitudes (von Mises, |τ|), and a diverging map centred on zero for signed
-quantities (σ_x, N, M). Colour-bar units come from the display-unit setting.
+**What it is.** A static web page: `viewer/index.html` plus ES-module
+JavaScript in `viewer/src/`. three.js 0.187.0 does the rendering only —
+WebGL context, cameras, lighting, depth, anti-aliasing. Everything that
+makes it a frame viewer is ours: the extrusion, the colour mapping, the
+colour bar, picking, labels, the orthographic layout and the section panel.
+three.js is loaded from a pinned CDN URL through an import map
+(`https://cdn.jsdelivr.net/npm/three@0.187.0/...`), so there is no build
+step and no `node_modules` to ship. The same page runs from GitHub Pages, as
+a claude.ai artifact, or from a local `python3 -m http.server`.
 
-**3D viewer (PyVista + Qt).**
+**Module structure and rule.** Same idea as the Python layers, smaller:
+
+    bundle → geom → field → scene → ui
+
+| Module | Owns | May import three.js |
+|---|---|---|
+| `bundle` | Fetch and parse the viewer bundle (8.5); validate its version | no |
+| `geom` | Extrusion: section boundary loop × member frame × stations → positions, triangle indices, per-vertex (member, station, loop-node) ids; centrelines; deformed positions at a scale factor | no |
+| `field` | D12 superposition and von Mises per vertex for the chosen case and quantity; colour maps; colour-bar ticks | no |
+| `scene` | three.js objects: meshes, lines, labels, cameras, the four viewports | **yes** |
+| `ui` | Controls, picking, section panel, touch and mouse handling | **yes** |
+
+`bundle`, `geom` and `field` are pure JavaScript with no browser or three.js
+dependency, so they run under `node --test` in the check gate. That is where
+V14 checks them against Python. A `three` import in any of those three
+modules is rejected by a check in `tools/run_checks.sh` (the JavaScript
+counterpart of linter rule 2).
+
+**Colour maps.** A perceptually uniform sequential map for magnitudes
+(von Mises, |τ|), and a diverging map centred on zero for signed quantities
+(σ_x, N, M). Colour-bar units come from the display-unit setting in the
+bundle.
+
+**3D view.**
 
 * Modes: wireframe (centrelines); extruded (true section, built from the
   boundary loop of 5.3 at every station); deformed (auto scale so that the
@@ -520,37 +556,49 @@ quantities (σ_x, N, M). Colour-bar units come from the display-unit setting.
   the member's local plane.
 * Stress contour on the extruded surface: the chosen quantity at boundary
   nodes, at each station, linear along the member between stations.
-* Pick a member, then a station, to open the **section panel**: a 2D
-  contour over the full section mesh at that station, with the resultants
-  listed.
-* Static HTML export of the current scene (`plotter.export_html`) for phone
-  viewing (D9). The file is self-contained and rotates and zooms on touch;
-  it has no picking.
+* Tap or click a member, then a station, to open the **section panel**: a 2D
+  contour over the full section mesh at that station, with the six
+  resultants listed.
+* Touch: one finger orbits, two fingers pinch-zoom and pan, double-tap
+  fits the model to the view.
 
-**2D viewer, option A (PyVista 2×2).** One `Plotter(shape=(2, 2))`, parallel
-projection in all four views.
+**Orthographic views (D7).** A layout switch splits the canvas into four
+viewports over the **same** scene, each with its own camera. In the
+orthographic panes the cameras are `OrthographicCamera` objects.
 
 | Pane | View | Looking | Screen right | Screen up |
 |---|---|---|---|---|
 | top-left | Plan | −Z (from above) | +X | +Y |
 | bottom-left | Front elevation | +Y (from −Y side) | +X | +Z |
 | bottom-right | Side elevation | −X (from +X side) | +Y | +Z |
-| top-right | Isometric | free | — | — |
+| top-right | Isometric | free (perspective) | — | — |
 
 Arranged so that plan sits above front and side sits beside front (a
-third-angle layout). The three orthographic panes keep their camera
-orientation locked. **Zoom** (parallel scale) is synchronised across all
-three. **Pan** is synchronised along the shared global axis: X between plan
-and front, Z between front and side, and Y between plan (vertical on
-screen) and side (horizontal on screen). The isometric pane is free. PyVista's
-`link_views` cannot do this, because it would share one camera across all
-panes. The sync is a camera-modified observer with a re-entrancy guard
-(open item O4).
+third-angle layout). The three orthographic panes keep their orientation
+locked. **Zoom** is shared across all three. **Pan** is shared along the
+common global axis: X between plan and front, Z between front and side, and
+Y between plan (vertical on screen) and side (horizontal on screen). The
+isometric pane is free. Because we own the cameras, this is a few lines in
+the pan and zoom handlers rather than an observer on someone else's camera
+— the risk that was open item O4 under PyVista goes away. On a phone the
+layout defaults to one pane at a time with a view selector, since four
+panes on a phone screen are too small to read.
 
 **Slab filter**, per orthographic pane: a plane position and a half-thickness
 (for example "elevation on grid A, Y = 0 ± 0.5 m"). Members that intersect
 the slab are drawn normally; the rest are hidden or ghosted (a setting).
 Without it, a 3D frame in elevation is members stacked on top of each other.
+
+**Hosting (D14).**
+
+| Route | What is published | Who can see it | How |
+|---|---|---|---|
+| GitHub Pages | `viewer/` and any bundle placed in `viewer/examples/` | **Anyone** with the URL — the repository is public | Pages serves `viewer/` from `main`; a push updates it. The viewer opens `?bundle=examples/<name>.json` |
+| claude.ai artifact | The viewer page plus one bundle as a supporting file | Private unless shared | Published from a Claude session. Per-file limit 16 MB, which caps the bundle (8.5) |
+| Local | The repo checkout | You | `python3 -m http.server -d viewer`, then open `localhost:8000` |
+
+Results go to GitHub Pages only when they are cleared for public view; the
+default route for project results is the artifact.
 
 **Report sheets, option B (matplotlib).** A3 landscape. Plan, front and side
 in the same layout as the 2×2 viewer, at one common scale, equal aspect,
@@ -575,6 +623,31 @@ station resultants (case, member, station, 6). Section stresses are **not**
 stored. They are recomputed on demand from the unit fields (8.2), which
 costs milliseconds and keeps a large model's results file small.
 
+### 8.5 Viewer bundle (D15)
+
+Written by `viz` from a results directory, read by `viewer/src/bundle`.
+One JSON header plus one little-endian binary blob of Float32 and Uint32
+arrays (the glTF pattern: the header describes, the blob holds numbers).
+For an artifact the two are combined into one file with the blob
+base64-encoded.
+
+| Header item | Content |
+|---|---|
+| `frame3d_bundle` | Bundle format version; the viewer refuses a version it does not know |
+| `model` | Title, results hash, units, display units, load case and combination names |
+| `nodes` | Ids; positions → blob |
+| `members` | Ids, node ids, section index, 3×3 local frame (geometric axes, 4.3), station positions → blob |
+| `sections` | Per section: boundary loop (5.3) and full section mesh (nodes, triangles) → blob; six unit-resultant fields (σ_zz, τ_zx, τ_zy) at mesh nodes → blob |
+| `cases` | Per case and combination: station displacements (member, station, 6) and station resultants (member, station, 6) → blob |
+| `supports`, `loads` | For the overlay symbols |
+
+The bundle holds no per-vertex stress. The viewer builds it from the station
+resultants and the unit fields (8.2), which is what keeps the file small.
+Size estimate for 400 members, 21 stations, 6 section types with about 500
+mesh nodes each, and 10 cases: station data about 4 MB, section data under
+1 MB. That fits the 16 MB artifact limit with room for about 30 cases. The
+writer reports the size and refuses to write an artifact bundle over 16 MB.
+
 ---
 
 ## 9. Task cards
@@ -592,8 +665,9 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | F4 | element | k_local, T, condensation, rigid links, FEFs (IIE) | V1, plus FEF at Φ = 0 equal to the EB closed forms |
 | F5 | assemble, solve | Numbering, partition, springs, prescribed, splu, mechanism report, combinations | V2–V8 |
 | F6 | post | End forces, stations, deflected shape, unit-field stress, equilibrium check | V9, V10 |
-| F7 | viz | 3D viewer, section panel, HTML export | V13 (scene geometry counts; off-screen render) |
-| F8 | viz | 2×2 viewer with camera sync and slab filter; matplotlib sheets | V13; O4 resolved |
+| F7 | viz, `viewer/` | Bundle writer; viewer `bundle`, `geom`, `field`; 3D view; section panel | V13, V14 |
+| F8 | `viewer/`, viz | Orthographic four-pane layout, shared pan and zoom, slab filter, touch handling; matplotlib sheets | V13 |
+| F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |
 | F10 | — | Validation report | V11, V12 recorded |
 
@@ -615,7 +689,8 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | V10 | Random resultants on each library section | Superposed unit fields vs direct sectionproperties call | Direct call | 1e-9 relative |
 | V11 | McGuire, Gallagher & Ziemian, *Matrix Structural Analysis* 2nd ed., space-frame examples (selected at F10) | Displacements, end forces | Published values | to published precision |
 | V12 | Three frames: 3D portal; multi-storey with skew and rolled members; frame with releases and offsets | Displacements, reactions, end forces | OpenSeesPy `elasticTimoshenkoBeam` | 1e-6 relative |
-| V13 | Viewer scenes for the V12 frames | Point and cell counts of extruded surfaces; render completes off-screen | Expected counts | exact |
+| V13 | Viewer scenes for the V12 frames | `geom` vertex and triangle counts; a headless-browser (Playwright, Chromium) render completes with no console error, plus a screenshot recorded | Expected counts | exact |
+| V14 | Cross-language agreement: the same bundle through Python and through `viewer/src` under `node --test` | Extruded vertex positions; σ_x, τ, von Mises at every vertex for each case | The Python reference implementation in `viz` | 1e-5 relative (Float32 in the bundle) |
 
 OpenSeesPy is a **validation dependency only** (D6). It is never imported by
 frame3d. The V12 script lives in `tools/`, outside the linter's package
@@ -630,10 +705,10 @@ scope.
 | O1 | sectionproperties sign conventions for M_xx, M_yy, V_x, V_y against 4.4: pinned by V9, not assumed | F2 / F6 |
 | O2 | Shear-centre eccentricity not represented (5.5): flagged, not modelled | v2 |
 | O3 | Warping not represented (5.5): torsion/bending ratio reported for open sections | v2 |
-| O4 | 2×2 camera sync: PyVista observer behaviour under Qt needs a spike before F8 commits to it | F8 |
-| O5 | Off-screen rendering in the cloud container (OSMesa/EGL wheel availability) for V13 | F7 |
-| O6 | Qt is not available headless: viewer tests build scenes off-screen and never open a window | F7 |
-| O7 | HTML export depends on trame packages; confirm export size for a 400-member model stays phone-usable | F7 |
+| O4 | Closed (22 Dec 2026): camera sync risk was specific to PyVista; with our own cameras it is ordinary pan and zoom code | — |
+| O5 | Phone GPU limits: confirm a 400-member extruded model (about 1 M triangles) stays interactive on a mid-range phone; fallback is fewer outline points per ring on mobile | F7 |
+| O6 | Headless render for V13: **resolved for start-up** (22 Dec 2026). `tools/smoke_viewer.mjs` starts the viewer in headless Chromium with SwiftShader WebGL, three.js r187, no console errors. The cloud container blocks the CDN host, so the script can serve the same pinned npm package locally (`THREE_LOCAL`). Still open: render of a full model | F7 |
+| O7 | Bundle size against the 16 MB artifact limit for models with many cases; fallback is one bundle per case group | F7 |
 | O8 | Projected (per horizontal length) distributed loads: needed for snow and roof loads | F4 or v2 |
 | O9 | Section mesh size default: set by the F2 convergence study, not chosen now | F2 |
 
@@ -649,4 +724,6 @@ scope.
 | N. S. Trahair, *Flexural-Torsional Buckling of Structures* | Warping torsion (v2) |
 | sectionproperties documentation | Section FE, stress output conventions (O1) |
 | OpenSeesPy documentation, `geomTransf` and `elasticTimoshenkoBeam` | V12 cross-check, `vecxz` convention (4.2) |
-| PyVista documentation, `Plotter(shape=…)`, camera, `export_html` | 8.3 |
+| three.js documentation (threejs.org/docs), r187: `WebGLRenderer` viewports and scissor, `OrthographicCamera`, `BufferGeometry`, `Raycaster` | 8.3 |
+| glTF 2.0 specification, buffer and accessor layout | 8.5 (pattern only) |
+| GitHub Pages documentation | 8.3 hosting |

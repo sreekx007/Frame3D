@@ -1,23 +1,22 @@
-"""viz -- layer 7. Everything that draws.
+"""viz -- layer 7. Everything the viewer and the report sheets are fed from.
 
-OWNS (spec section 8.3)
-  * 3D viewer (PyVista): wireframe, members extruded with their true section
-    outline, deformed shape, force diagrams, stress contours on the
-    extruded surface. HTML export of a scene.
-  * 2D viewer, option A: PyVista 2x2 -- plan, front elevation, side
-    elevation, isometric -- parallel projection, cameras locked to their
-    axis, zoom and shared-axis pan synchronised across the three
-    orthographic views. Grid-line slab filter.
-  * Report sheets, option B: matplotlib, three projected views on one sheet,
-    PNG and PDF.
-  * Section stress panel: 2D contour of one section at one station.
+OWNS (spec sections 8.3-8.5)
+  * The viewer bundle writer: results + model + sections -> one JSON header
+    and one binary blob that the web viewer in `viewer/` reads (D15).
+    Refuses to write an artifact bundle over 16 MB.
+  * The Python REFERENCE implementation of the viewer's extrusion and
+    stress superposition. It is what V14 compares the JavaScript against,
+    and what the report sheets use; the viewer is not trusted on its own.
+  * Report sheets: matplotlib, plan / front / side on one sheet, PNG and
+    PDF.
 
 DOES NOT OWN
-  * Any number that is not already in a `post` result. If viz needs a
-    quantity, post computes it.
+  * Any rendering on screen. The 3D and orthographic views are the web
+    viewer, in JavaScript, outside the Python package (D3).
+  * Any number that is not already in a `post` result, other than the
+    D12 superposition the reference implementation repeats for V14.
 
-THIRD-PARTY: pyvista, pyvistaqt, vtk, Qt bindings, trame and matplotlib are
-first allowed here. No layer below may import them (linter rule 2), so the
-solver stays headless.
+THIRD-PARTY: matplotlib is first allowed here. No layer below may import
+it (linter rule 2), so the solver stays headless.
 WORKFLOW: permitted.
 """

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame3D Viewer</title>
+<!--
+  Frame3D web viewer (spec docs/FRAME3D_SPEC.md section 8.3).
+
+  three.js is pinned by URL here and nowhere else. Changing the version is
+  a decision (D3), not a tidy-up: update the spec in the same commit.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root { --bg: #f6f7f9; --fg: #1d232b; --muted: #5b6573; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14181d; --fg: #e6e9ee; --muted: #9aa4b2; }
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+               font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+          touch-action: none; }
+  #status { position: fixed; left: 12px; bottom: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="status">Frame3D viewer · F0 skeleton · no bundle loaded</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
