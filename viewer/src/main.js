@@ -97,7 +97,11 @@ async function start() {
     picker.append(o);
   }
   picker.hidden = index.length === 0;
-  picker.addEventListener('change', () => loadBundle(picker.value));
+  picker.addEventListener('change', () => {
+    editor.reset();
+    $('editToggle').setAttribute('aria-pressed', 'false');
+    loadBundle(picker.value);
+  });
 
   const first = asked ?? (index[0] && `examples/${index[0].file}`);
   if (first) {

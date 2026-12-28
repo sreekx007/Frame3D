@@ -18,7 +18,8 @@ import { LIBRARY } from './outline.js';
 import { parseBundle } from './bundle.js';
 
 const SNAP_PX = 28;
-const DRAFT_KEY = 'frame3d.editor.draft.v1';
+// v2: {source, model}. A v1 draft (a bare model) is simply not read.
+const DRAFT_KEY = 'frame3d.editor.draft.v2';
 
 export function createEditor(view, ui, els, getBundleRaw) {
   let hist = null;
@@ -34,7 +35,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
   // A per-browser convenience so a phone that reloads the page does not
   // lose a half-drawn model. Never the saved copy: that is the YAML.
   function saveDraft() {
-    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(model())); } catch { /* private mode */ }
+    const source = getBundleRaw()?.model?.title ?? null;
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ source, model: model() })); } catch { /* private mode */ }
   }
   function loadDraft() {
     try { const s = localStorage.getItem(DRAFT_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
@@ -419,11 +421,16 @@ export function createEditor(view, ui, els, getBundleRaw) {
     document.body.classList.add('editing');
     ui.setPicking(false);
     if (!hist) {
+      // Start from the draft only if it was made from the file now open;
+      // otherwise the file the user picked wins (an old draft used to hide
+      // a newly picked example). The draft records its source title.
       const draft = loadDraft();
       const raw = getBundleRaw();
+      const source = raw?.model?.title ?? null;
       let start = M.emptyModel(), note = 'New model. Start from a template, or set the grid and draw.';
-      if (draft) { start = draft; note = 'Restored your last draft from this browser.'; }
-      else if (raw) {
+      if (draft && draft.source === source && draft.model) {
+        start = draft.model; note = 'Restored your last draft from this browser.';
+      } else if (raw) {
         const r = M.fromBundle(raw);
         start = r.model;
         note = `Editing "${start.title}".` + (r.warnings.length ? ` Note: ${r.warnings.join('; ')}` : '');
@@ -459,5 +466,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
     return [rect.left + x, rect.top + y];
   }
 
-  return { enter, exit, clientOf, get model() { return hist?.now; } };
+  // A different file was picked: the next Edit starts from it.
+  function reset() { if (active) exit(); hist = null; }
+
+  return { enter, exit, reset, clientOf, get model() { return hist?.now; } };
 }

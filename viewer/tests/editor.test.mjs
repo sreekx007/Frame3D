@@ -150,8 +150,9 @@ test('PLET base frame: members, entities, connectivity worked by hand', () => {
   const mid = at([0, 0, 0]);
   assert.equal(Object.values(m.members).filter(e => e.i === mid || e.j === mid).length, 4);
   // Each hinge joins its side beam at the split node, and points outward.
-  assert.equal(m.members.YH1.i, at([2, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [2, -2.5, 0]);
-  assert.equal(m.members.YH2.i, at([2, 2, 0]));  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.5, 0]);
+  // Tip = side beam centreline 2 m + half its 300 mm width + 400 mm outside = 2.55 m.
+  assert.equal(m.members.YH1.i, at([2, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [2, -2.55, 0]);
+  assert.equal(m.members.YH2.i, at([2, 2, 0]));  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.55, 0]);
   assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS324x20']);
   assert.deepEqual(Object.keys(m.supports), []);
 });
@@ -164,6 +165,13 @@ test('PLET base frame: profiles per role, zero-length pipe side omitted, bad inp
   });
   assert.equal(m.members.BHB1.section, 'I610x230x20x12');
   assert.equal(m.members.SB1.section, 'CHS508x16');
+  // CHS side beams: half-width is D/2 = 0.254, so the tip is at 2 + 0.254 + 0.4.
+  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.654, 0]);
+  // Position and extension both move the hinge.
+  const q = M.TEMPLATES.plet.build({ yx: '5.5', ye: '0.6' });
+  assert.deepEqual(q.nodes[q.members.YH1.j], [5.5, -2.75, 0]);
+  assert.deepEqual(q.nodes[q.members.SB2.i], [5.5, -2, 0]);
+  assert.throws(() => M.TEMPLATES.plet.build({ ye: '0' }), /extension outside the frame/);
   assert.equal(m.members.EB1.section, 'RHS600x300x20');
   assert.deepEqual(Object.keys(m.members).filter(k => k.startsWith('BHP')), ['BHP1']);
   assert.deepEqual(m.sections['I610x230x20x12'], { shape: 'I', d: 0.61, b: 0.23, tf: 0.02, tw: 0.012 });

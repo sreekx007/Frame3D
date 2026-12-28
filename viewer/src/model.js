@@ -307,7 +307,8 @@ export const TEMPLATES = {
     fields: [
       ['L', 'Frame length X (m)', '8'], ['W', 'Frame width Y (m)', '4'], ['z', 'Level Z (m)', '0'],
       ['out', 'Bulkhead pipe outboard (m)', '1'], ['in', 'Bulkhead pipe inboard (m)', '1.5'],
-      ['yx', 'Yoke hinge from bulkhead (m)', '2'], ['yh', 'Yoke hinge length (m)', '0.5'],
+      ['yx', 'Yoke hinge position along frame, from bulkhead (m)', '2'],
+      ['ye', 'Yoke hinge extension outside frame (m)', '0.4'],
       ['secSide', 'Side beams', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
       ['secEnd', 'End beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
       ['secBhb', 'Bulkhead beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
@@ -351,10 +352,10 @@ function buildPletBaseFrame(p) {
   };
   const L = n('L', 'Frame length'), W = n('W', 'Frame width'), z = n('z', 'Level');
   const out = n('out', 'Bulkhead pipe outboard'), inn = n('in', 'Bulkhead pipe inboard');
-  const yx = n('yx', 'Yoke hinge position'), yh = n('yh', 'Yoke hinge length');
+  const yx = n('yx', 'Yoke hinge position'), ye = n('ye', 'Yoke hinge extension');
   if (!(L > 0 && W > 0)) throw new Error('frame length and width must be positive');
   if (!(yx > 0 && yx < L)) throw new Error(`yoke hinge must be between the bulkhead and the end beam (0 < x < ${fmt(L)})`);
-  if (!(yh > 0)) throw new Error('yoke hinge length must be positive');
+  if (!(ye > 0)) throw new Error('yoke hinge extension outside the frame must be positive');
   if (out < 0 || inn < 0) throw new Error('bulkhead pipe lengths cannot be negative');
   if (inn >= L) throw new Error('bulkhead pipe inboard length reaches the end beam');
 
@@ -367,6 +368,15 @@ function buildPletBaseFrame(p) {
     return sectionFromMM(shape, mm);
   };
   const S = { side: sec('secSide'), end: sec('secEnd'), bhb: sec('secBhb'), bhp: sec('secBhp'), yh: sec('secYh') };
+
+  // The yoke hinge is measured from the side beam's OUTER face: its member
+  // runs from the side beam centreline (where it joins the frame) to
+  // half the side beam's plan width plus the extension. A side beam along
+  // X has local y = global Y (spec 4.2), so its plan half-width is the
+  // larger |y| of its outline -- b/2 for RHS and I, D/2 for CHS.
+  const { shape: sShape, id: _sid, ...sDims } = S.side;
+  const [ylo, yhi] = bounds(fromParams(sShape, sDims));
+  const yh = Math.max(-ylo, yhi) + ye;
 
   let m = emptyModel(p.title ?? 'PLET base frame', S.side);
   for (const s of Object.values(S)) m = withSection(m, s);

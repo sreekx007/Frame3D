@@ -1,5 +1,9 @@
 [
  {
+  "file": "plet_base_frame.json",
+  "title": "PLET base frame 8 m x 4 m (template defaults, placeholder sizes)"
+ },
+ {
   "file": "rect_frame_8x4.json",
   "title": "Rectangular frame 8 m x 4 m, RHS 600x300x20"
  }

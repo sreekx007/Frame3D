@@ -1,0 +1,41 @@
+# PLET base frame, made by the editor template (spec 8.6.1) with its
+# defaults. Sizes are placeholders, not a design. Regenerate the viewer
+# bundle with: python3 tools/preview_bundle.py examples/plet_base_frame.yaml
+# Frame3D model file (spec 4.5), written by the web editor.
+frame3d: 1
+units: SI
+title: "PLET base frame 8 m x 4 m (template defaults, placeholder sizes)"
+
+# Editor grid, metres. Read by the editor only; the analysis ignores it.
+grid: {x: [-1, 0, 1.5, 2, 8], y: [-2.55, -2, 0, 2, 2.55], z: [0]}
+
+sections:
+  RHS600x300x20: {shape: RHS, d: 0.6, b: 0.3, t: 0.02}
+  CHS610x25: {shape: CHS, D: 0.61, t: 0.025}
+  CHS324x20: {shape: CHS, D: 0.324, t: 0.02}
+
+nodes:
+  N1: [0, -2, 0]
+  N2: [0, 0, 0]
+  N3: [0, 2, 0]
+  N4: [2, -2, 0]
+  N5: [8, -2, 0]
+  N6: [2, 2, 0]
+  N7: [8, 2, 0]
+  N8: [-1, 0, 0]
+  N9: [1.5, 0, 0]
+  N10: [2, -2.55, 0]
+  N11: [2, 2.55, 0]
+
+members:
+  BHB1: {i: N1, j: N2, section: RHS600x300x20, entity: Bulkhead}
+  BHB2: {i: N2, j: N3, section: RHS600x300x20, entity: Bulkhead}
+  SB1: {i: N1, j: N4, section: RHS600x300x20, entity: BaseFrame}
+  SB2: {i: N4, j: N5, section: RHS600x300x20, entity: BaseFrame}
+  SB3: {i: N3, j: N6, section: RHS600x300x20, entity: BaseFrame}
+  SB4: {i: N6, j: N7, section: RHS600x300x20, entity: BaseFrame}
+  EB1: {i: N5, j: N7, section: RHS600x300x20, entity: BaseFrame}
+  BHP1: {i: N8, j: N2, section: CHS610x25, entity: BulkheadPipe}
+  BHP2: {i: N2, j: N9, section: CHS610x25, entity: BulkheadPipe}
+  YH1: {i: N4, j: N10, section: CHS324x20, entity: YokeHinge}
+  YH2: {i: N6, j: N11, section: CHS324x20, entity: YokeHinge}

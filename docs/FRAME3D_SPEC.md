@@ -707,7 +707,7 @@ Generate replaces the current model; Undo brings it back.
 | Rectangle / grillage | X spacing, Y spacing, level | Beams both ways on one level, no supports |
 | Portal frame (2D) | Bay spacing X, storey heights | Columns and beams in the plane Y = 0, base fixed |
 | Space frame | Bay spacing X and Y, storey heights | Columns and beams both ways on every level above the base, base fixed |
-| PLET base frame | Frame L × W, level; bulkhead pipe outboard and inboard lengths; yoke hinge position and length; a profile (RHS, I or CHS, mm) for each of side beams, end beam, bulkhead beam, bulkhead pipe, yoke hinge | 8.6.1 |
+| PLET base frame | Frame L × W, level; bulkhead pipe outboard and inboard lengths; yoke hinge position along the frame and extension outside it; a profile (RHS, I or CHS, mm) for each of side beams, end beam, bulkhead beam, bulkhead pipe, yoke hinge | 8.6.1 |
 | ILT | — | Placeholder until the definition arrives (D16) |
 
 **Split and Assign section.** Split: tap a member to split it at its
@@ -759,9 +759,9 @@ from −X; Z up. Origin: where the bulkhead pipe crosses the bulkhead beam.
 | Bulkhead pipe | BHP1, BHP2 | Y = 0, X −out → 0 → in, through the bulkhead beam's mid node; a zero length side is left out | BulkheadPipe |
 | Side beams | SB1–SB4 | Y = ∓W/2, X 0 → L, split at the yoke hinge | BaseFrame |
 | End beam | EB1 | X = L | BaseFrame |
-| Yoke hinges | YH1, YH2 | At X = yx on each side beam, outward in ∓Y, length yh | YokeHinge |
+| Yoke hinges | YH1, YH2 | At X = yx on each side beam, outward in ∓Y from the side beam centreline to `ye` beyond its outer face (default 0.4 m), i.e. length = side beam plan half-width + ye | YokeHinge |
 
-Checks: L, W > 0; 0 < yx < L; yh > 0; out, in ≥ 0; in < L; each profile
+Checks: L, W > 0; 0 < yx < L; ye > 0; out, in ≥ 0; in < L; each profile
 one of RHS, I, CHS with all its dimensions. No supports are made: how the
 frame is held (mudmat bearing, slide connectors, yoke) is the user's
 choice. Default sizes are placeholders, not a design. The grid is set to
