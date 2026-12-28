@@ -39,7 +39,12 @@ test('the 8 x 4 example, drawn member by member, equals the Python bundle', () =
 });
 
 test('JS outlines equal Python closed forms for every library shape', () => {
-  near(O.area(O.rhs({ d: 0.6, b: 0.3, t: 0.02 })), 0.0344);
+  near(O.area(O.fromParams('RHS', { d: 0.6, b: 0.3, t: 0.02 })), 0.0344);
+  near(O.area(O.fromParams('RHS', { d: 0.6, b: 0.3, tf: 0.025, tw: 0.016 })), 0.0326);
+  assert.throws(() => O.fromParams('RHS', { d: 0.6, b: 0.3, t: 0.02, tw: 0.02 }), /not both/);
+  assert.equal(M.sectionFromMM('RHS', { d: 600, b: 300, tf: 20, tw: 20 }).id, 'RHS600x300x20');
+  assert.deepEqual(M.sectionFromMM('RHS', { d: 600, b: 300, tf: 25, tw: 16 }),
+    { id: 'RHS600x300x25x16', shape: 'RHS', d: 0.6, b: 0.3, tf: 0.025, tw: 0.016 });
   near(O.area(O.iSection({ d: 0.4026, b: 0.1778, tf: 0.0109, tw: 0.0078 })),
        2 * 0.1778 * 0.0109 + (0.4026 - 2 * 0.0109) * 0.0078);
   near(O.area(O.angle({ d: 0.15, b: 0.09, t: 0.01 })), 0.09 * 0.01 + 0.14 * 0.01);
@@ -137,17 +142,18 @@ test('history: undo, redo, a new action clears redo', () => {
 
 test('PLET base frame: members, entities, connectivity worked by hand', () => {
   const m = M.TEMPLATES.plet.build({});   // defaults: 8 x 4, hinge at 4, sliders 2 m long, 1 m gaps
-  // 2 bulkhead beam + 12 side-beam parts + 1 end + 2 pipe + 2 hinges + 4 sliders + 8 links = 31
+  // 2 bulkhead beam + 12 side-beam parts + 1 end + 2 pipe + 2 hinges
+  // + 4 sliders in halves (8) + 8 links = 35
   const ids = Object.keys(m.members);
-  assert.equal(ids.length, 31);
+  assert.equal(ids.length, 35);
   const count = pre => ids.filter(k => new RegExp(`^${pre}\\d+$`).test(k)).length;
-  assert.deepEqual(['BHB', 'SB', 'EB', 'BHP', 'YH', 'PSC', 'PSL'].map(count), [2, 12, 1, 2, 2, 4, 8]);
+  assert.deepEqual(['BHB', 'SB', 'EB', 'BHP', 'YH', 'PSC', 'PSL'].map(count), [2, 12, 1, 2, 2, 8, 8]);
   const ent = id => m.members[id].entity;
   assert.deepEqual(['BHB1', 'BHP1', 'SB1', 'EB1', 'YH1', 'PSC1', 'PSL1'].map(ent),
     ['Bulkhead', 'BulkheadPipe', 'BaseFrame', 'BaseFrame', 'YokeHinge', 'SlideConnector', 'SlideConnector']);
   // Side beam stations 0, 1, 3, 4, 5, 7, 8 on each side (14) + bulkhead mid + 2 pipe ends
-  // + 2 hinge tips + 8 slider ends = 27
-  assert.equal(Object.keys(m.nodes).length, 27);
+  // + 2 hinge tips + 8 slider ends + 4 slider mids = 31
+  assert.equal(Object.keys(m.nodes).length, 31);
   const at = p => M.findNode(m, p);
   const mid = at([0, 0, 0]);
   assert.equal(Object.values(m.members).filter(e => e.i === mid || e.j === mid).length, 4);
@@ -155,16 +161,38 @@ test('PLET base frame: members, entities, connectivity worked by hand', () => {
   assert.equal(m.members.YH1.i, at([4, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [4, -2.55, 0]);
   // Sliders: one each side of each hinge, centreline 0.15 + 0.2/2 = 0.25 outside the side beam axis.
   const span = id => [m.nodes[m.members[id].i], m.nodes[m.members[id].j]];
-  assert.deepEqual(span('PSC1'), [[1, -2.25, 0], [3, -2.25, 0]]);
-  assert.deepEqual(span('PSC2'), [[5, -2.25, 0], [7, -2.25, 0]]);
-  assert.deepEqual(span('PSC3'), [[1, 2.25, 0], [3, 2.25, 0]]);
-  assert.deepEqual(span('PSC4'), [[5, 2.25, 0], [7, 2.25, 0]]);
+  assert.deepEqual(span('PSC1'), [[1, -2.25, 0], [2, -2.25, 0]]);
+  assert.deepEqual(span('PSC2'), [[2, -2.25, 0], [3, -2.25, 0]]);
+  assert.deepEqual(span('PSC3'), [[5, -2.25, 0], [6, -2.25, 0]]);
+  assert.deepEqual(span('PSC8'), [[6, 2.25, 0], [7, 2.25, 0]]);
   // Each slider end is linked to a side beam node.
   assert.deepEqual(span('PSL1'), [[1, -2, 0], [1, -2.25, 0]]);
   for (let k = 1; k <= 8; k++) assert.ok(Object.values(m.members).some(e => e.entity === 'BaseFrame' &&
     (e.i === m.members[`PSL${k}`].i || e.j === m.members[`PSL${k}`].i)), `PSL${k} joins a side beam`);
   assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS324x20', 'RHS200x200x12']);
-  assert.deepEqual(Object.keys(m.supports), []);
+  // Supports: hinge outer ends pinned (X, Y, Z), slider mid nodes in Z.
+  const sup = Object.fromEntries(Object.entries(m.supports).map(([n, s]) => [m.nodes[n].join(','), s.fix.join(' ')]));
+  assert.deepEqual(sup, { '4,-2.55,0': 'ux uy uz', '4,2.55,0': 'ux uy uz',
+    '2,-2.25,0': 'uz', '6,-2.25,0': 'uz', '2,2.25,0': 'uz', '6,2.25,0': 'uz' });
+  assert.equal(M.bulkheadPipeEnd(m), M.findNode(m, [-1, 0, 0]));
+});
+
+test('load case: set a nodal load, replace it, keep others; YAML and bundle carry it', () => {
+  let m = M.TEMPLATES.plet.build({});
+  const end = M.bulkheadPipeEnd(m);
+  m = M.setNodalLoad(m, M.PIPELINE_CASE, end, [1e5, 0, -5e4], [0, 2e4, 0]).model;
+  m = M.setNodalLoad(m, M.PIPELINE_CASE, 'N9', [0, 0, -1e3], [0, 0, 0]).model;
+  m = M.setNodalLoad(m, M.PIPELINE_CASE, end, [2e5, 0, 0], [0, 0, 0]).model;
+  assert.deepEqual(m.load_cases[M.PIPELINE_CASE].nodal.map(l => [l.node, l.F[0]]), [['N9', 0], [end, 2e5]]);
+  assert.match(M.setNodalLoad(m, ' ', end, [0, 0, 0], [0, 0, 0]).error, /name/);
+  assert.match(M.setNodalLoad(m, 'x', 'N99', [0, 0, 0], [0, 0, 0]).error, /no node/);
+  const y = M.toYAML(m);
+  assert.match(y, /load_cases:\n  "Installation-PipelineLoading Check":\n    nodal:\n      - \{node: N9, F: \[0, 0, -1000\]/);
+  assert.match(y, /materials:\n  Steel: \{E: 210000000000, nu: 0.3\}/);
+  const back = M.fromBundle(M.toBundle(m)).model;
+  assert.deepEqual(back.load_cases, m.load_cases); assert.deepEqual(back.materials, m.materials);
+  assert.match(M.setMaterial(m, 'Steel', -1, 0.3).error, /E must/);
+  assert.equal(M.setMaterial(m, 'Steel', 200e9, 0.3).model.materials.Steel.E, 200e9);
 });
 test('PLET base frame: profiles per role, zero-length pipe side omitted, bad input refused', () => {
   const m = M.TEMPLATES.plet.build({
@@ -179,12 +207,12 @@ test('PLET base frame: profiles per role, zero-length pipe side omitted, bad inp
   assert.deepEqual(m.sections['I610x230x20x12'], { shape: 'I', d: 0.61, b: 0.23, tf: 0.02, tw: 0.012 });
   // CHS side beams: half-width D/2 = 0.254: hinge tip 2 + 0.254 + 0.4, slider at 2 + 0.254 + 0.1.
   assert.deepEqual(m.nodes[m.members.YH2.j], [4, 2.654, 0]);
-  assert.equal(m.nodes[m.members.PSC3.i][1], 2.354);
+  assert.equal(m.nodes[m.members.PSC5.i][1], 2.354);
   // Position, extension and slider settings all move things.
   const q = M.TEMPLATES.plet.build({ yx: '5', ye: '0.6', sl: '1.5', sga: '0.5', sgb: '0.8', sw: '0.3' });
   assert.deepEqual(q.nodes[q.members.YH1.j], [5, -2.75, 0]);
-  assert.deepEqual([q.nodes[q.members.PSC1.i], q.nodes[q.members.PSC1.j]], [[3, -2.3, 0], [4.5, -2.3, 0]]);
-  assert.deepEqual([q.nodes[q.members.PSC2.i], q.nodes[q.members.PSC2.j]], [[5.8, -2.3, 0], [7.3, -2.3, 0]]);
+  assert.deepEqual([q.nodes[q.members.PSC1.i], q.nodes[q.members.PSC2.j]], [[3, -2.3, 0], [4.5, -2.3, 0]]);
+  assert.deepEqual([q.nodes[q.members.PSC3.i], q.nodes[q.members.PSC4.j]], [[5.8, -2.3, 0], [7.3, -2.3, 0]]);
   assert.throws(() => M.TEMPLATES.plet.build({ ye: '0' }), /extension outside the frame/);
   assert.throws(() => M.TEMPLATES.plet.build({ yx: '8' }), /yoke hinge must be between/);
   assert.throws(() => M.TEMPLATES.plet.build({ yx: '2' }), /bulkhead-side slider runs past the bulkhead/);
@@ -230,7 +258,7 @@ test('move node: a yoke hinge root moves its hinge with it; refusals', () => {
   assert.deepEqual(r.model.nodes.N6, [4.5, -2, 0]);
   assert.deepEqual(r.model.nodes.N18, [4.5, -2.55, 0]);  // same length and direction
   assert.equal(r.model.members.SB3.j, 'N6'); assert.equal(r.model.members.SB4.i, 'N6');
-  r = M.moveNode(m, 'N6', [4.5, -2, 0]);
+  r = M.moveNode(m, 'N6', [4.5, -2, 0]);   // without: the tip stays
   assert.deepEqual(r.model.nodes.N18, [4, -2.55, 0]);
   assert.match(M.moveNode(m, 'N6', [5, -2, 0]).error, /would land on N7/);
   assert.match(M.moveNode(m, 'N6', [4, -2, 0]).error, /already there/);
@@ -243,20 +271,20 @@ test('move node: a yoke hinge root moves its hinge with it; refusals', () => {
 test('add node and delete it; a lone node survives member deletes', () => {
   let m = M.TEMPLATES.plet.build({});
   let r = M.addNode(m, [4, 0, 1.5]);
-  assert.equal(r.id, 'N28'); m = r.model;
-  assert.match(M.addNode(m, [4, 0, 1.5]).error, /N28 is already at 4, 0, 1.5/);
+  assert.equal(r.id, 'N32'); m = r.model;
+  assert.match(M.addNode(m, [4, 0, 1.5]).error, /N32 is already at 4, 0, 1.5/);
   assert.match(M.addNode(m, [4, NaN, 0]).error, /numbers/);
   m = M.removeMembers(m, ['EB1']);                   // EB1's ends stay (used by SB6, SB12)
-  assert.ok('N28' in m.nodes && 'N9' in m.nodes);
+  assert.ok('N32' in m.nodes && 'N9' in m.nodes);
   assert.match(M.removeNode(m, 'N6').error, /used by SB3, SB4, YH1/);
-  assert.ok(!('N28' in M.removeNode(m, 'N28').model.nodes));
+  assert.ok(!('N32' in M.removeNode(m, 'N32').model.nodes));
   m = M.addMember(m, [4, -2, 0], [4, 0, 1.5], M.DEFAULT_SECTION.id).model;
   assert.equal(Object.keys(m.nodes).filter(n => M.findNode(m, [4, 0, 1.5]) === n).length, 1);
 });
 test('sections: usage, update in place (rename follows), delete only when unused', () => {
   let m = M.TEMPLATES.plet.build({});
   const use = M.sectionUsage(m);
-  assert.deepEqual(use, { RHS600x300x20: 15, CHS610x25: 2, CHS324x20: 2, RHS200x200x12: 12 });
+  assert.deepEqual(use, { RHS600x300x20: 15, CHS610x25: 2, CHS324x20: 2, RHS200x200x12: 16 });
   assert.equal(M.autoSectionId('CHS', { D: 0.61, t: 0.025 }), 'CHS610x25');
   m = M.updateSection(m, 'CHS324x20', { id: 'CHS406x16', shape: 'CHS', D: 0.406, t: 0.016 });
   assert.equal(m.members.YH1.section, 'CHS406x16');
@@ -274,7 +302,7 @@ test('add node relative to a node, with or without a member', () => {
   let m = M.TEMPLATES.plet.build({});                 // N9 at (8, -2, 0), N15 at (8, 2, 0)
   let r = M.addNodeRelative(m, 'N9', [0, 0, 1.2]);
   assert.deepEqual(r.model.nodes[r.id], [8, -2, 1.2]);
-  assert.equal(Object.keys(r.model.members).length, 31);
+  assert.equal(Object.keys(r.model.members).length, 35);
   r = M.addNodeRelative(m, 'N9', [0.5, 0, 0], { member: 'CHS324x20' });
   assert.deepEqual(r.model.nodes[r.id], [8.5, -2, 0]);
   assert.deepEqual(r.model.members[r.member], { i: 'N9', j: r.id, section: 'CHS324x20' });

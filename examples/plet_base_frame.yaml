@@ -36,13 +36,17 @@ nodes:
   N18: [4, -2.55, 0]
   N19: [4, 2.55, 0]
   N20: [1, -2.25, 0]
-  N21: [3, -2.25, 0]
-  N22: [5, -2.25, 0]
-  N23: [7, -2.25, 0]
-  N24: [1, 2.25, 0]
-  N25: [3, 2.25, 0]
-  N26: [5, 2.25, 0]
-  N27: [7, 2.25, 0]
+  N21: [2, -2.25, 0]
+  N22: [3, -2.25, 0]
+  N23: [5, -2.25, 0]
+  N24: [6, -2.25, 0]
+  N25: [7, -2.25, 0]
+  N26: [1, 2.25, 0]
+  N27: [2, 2.25, 0]
+  N28: [3, 2.25, 0]
+  N29: [5, 2.25, 0]
+  N30: [6, 2.25, 0]
+  N31: [7, 2.25, 0]
 
 members:
   BHB1: {i: N1, j: N2, section: RHS600x300x20, entity: Bulkhead}
@@ -65,14 +69,30 @@ members:
   YH1: {i: N6, j: N18, section: CHS324x20, entity: YokeHinge}
   YH2: {i: N12, j: N19, section: CHS324x20, entity: YokeHinge}
   PSC1: {i: N20, j: N21, section: RHS200x200x12, entity: SlideConnector}
-  PSC2: {i: N22, j: N23, section: RHS200x200x12, entity: SlideConnector}
-  PSC3: {i: N24, j: N25, section: RHS200x200x12, entity: SlideConnector}
-  PSC4: {i: N26, j: N27, section: RHS200x200x12, entity: SlideConnector}
+  PSC2: {i: N21, j: N22, section: RHS200x200x12, entity: SlideConnector}
+  PSC3: {i: N23, j: N24, section: RHS200x200x12, entity: SlideConnector}
+  PSC4: {i: N24, j: N25, section: RHS200x200x12, entity: SlideConnector}
+  PSC5: {i: N26, j: N27, section: RHS200x200x12, entity: SlideConnector}
+  PSC6: {i: N27, j: N28, section: RHS200x200x12, entity: SlideConnector}
+  PSC7: {i: N29, j: N30, section: RHS200x200x12, entity: SlideConnector}
+  PSC8: {i: N30, j: N31, section: RHS200x200x12, entity: SlideConnector}
   PSL1: {i: N4, j: N20, section: RHS200x200x12, entity: SlideConnector}
-  PSL2: {i: N5, j: N21, section: RHS200x200x12, entity: SlideConnector}
-  PSL3: {i: N7, j: N22, section: RHS200x200x12, entity: SlideConnector}
-  PSL4: {i: N8, j: N23, section: RHS200x200x12, entity: SlideConnector}
-  PSL5: {i: N10, j: N24, section: RHS200x200x12, entity: SlideConnector}
-  PSL6: {i: N11, j: N25, section: RHS200x200x12, entity: SlideConnector}
-  PSL7: {i: N13, j: N26, section: RHS200x200x12, entity: SlideConnector}
-  PSL8: {i: N14, j: N27, section: RHS200x200x12, entity: SlideConnector}
+  PSL2: {i: N5, j: N22, section: RHS200x200x12, entity: SlideConnector}
+  PSL3: {i: N7, j: N23, section: RHS200x200x12, entity: SlideConnector}
+  PSL4: {i: N8, j: N25, section: RHS200x200x12, entity: SlideConnector}
+  PSL5: {i: N10, j: N26, section: RHS200x200x12, entity: SlideConnector}
+  PSL6: {i: N11, j: N28, section: RHS200x200x12, entity: SlideConnector}
+  PSL7: {i: N13, j: N29, section: RHS200x200x12, entity: SlideConnector}
+  PSL8: {i: N14, j: N31, section: RHS200x200x12, entity: SlideConnector}
+
+supports:
+  N18: {fix: [ux, uy, uz]}
+  N19: {fix: [ux, uy, uz]}
+  N21: {fix: [uz]}
+  N24: {fix: [uz]}
+  N27: {fix: [uz]}
+  N30: {fix: [uz]}
+
+# E in Pa. Members without a material use the only one here.
+materials:
+  Steel: {E: 210000000000, nu: 0.3}

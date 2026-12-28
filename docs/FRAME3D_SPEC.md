@@ -75,6 +75,7 @@ first implements each one starts.
 | D14 | Hosting both ways: GitHub Pages from `sreekx007/Frame3D` for the viewer and any results cleared for public view; claude.ai artifact for private results | agreed 22 Dec 2026 | The repository is public, so Pages is free but **everything on it is public**; an artifact is private by default |
 | D16 | Model input through a **web editor** in the viewer page (8.6): grid lines and levels with tap-to-add members on a working plane (C), parametric templates (B), free drawing for extras (A). Templates for **PLET and ILT** structures to be added from definitions the user will supply | agreed 28 Dec 2026 | Typing coordinates for every node does not scale; a grid plus templates makes most nodes without typing, and drawing on grid points keeps the rest exact |
 | D17 | The editor saves by **Copy YAML / Download YAML** of the 4.5 model file; a browser-local draft guards against a reload; storage in the artifact later | agreed 28 Dec 2026 | The YAML file is the one source of truth the solver reads; a draft in one browser is a convenience, never the saved copy |
+| D18 | **The linear elastic solver runs in the browser** (`viewer/src/props.js`, `solve.js`), so an analysis can be set up and run on a phone; a **Python twin** (`frame3d/section/props.py`, `element/beam.py`, `solve/static.py`) implements the same element, supports and recovery and the two are compared case by case (`frame3d/tests/test_solver.py`, 1e-9 relative). Section properties for the solver are closed forms (8.7.2) until F2 brings sectionproperties | decided 28 Dec 2026 on the user's request for an elastic solver usable from the phone | A solver only in Python would need a server the phone can reach; one only in JavaScript would leave the reference implementation untested. Two implementations that must agree catch each other's sign errors; the cost is keeping them in step, which the parity test enforces |
 | D15 | The viewer reads a **viewer bundle** (section 8.5), not the `.npz` results, and does the extrusion and the D12 stress superposition itself, in JavaScript | proposed | A bundle of per-vertex stresses for every case would be tens of MB, too large for a phone; frames, section loops, unit fields and station resultants are a few MB. The cost is that two pieces of arithmetic exist in two languages, which V14 pins against each other |
 
 ---
@@ -301,7 +302,7 @@ removes the question.
 | `I_welded` | d, b_top, tf_top, b_bot, tf_bot, tw | plate-built, monosymmetric allowed |
 | `C` | d, b, tf, tw, r | channel; shear centre offset (5.5) |
 | `L` | d, b, t, r | angle; non-principal (D11) |
-| `RHS` | d, b, t, r_out | includes SHS |
+| `RHS` | d, b, tf, tw, r_out | includes SHS. Flange plates tf (top and bottom) and web plates tw (sides) may differ; one wall `t` is the same as tf = tw = t, and equal walls are written as `t` so existing files and names (RHS600x300x20) are unchanged. Unequal walls are named RHS600x300x25x16 (d × b × tf × tw) |
 | `CHS` | D, t | includes pipe |
 | `rect` | d, b | solid |
 | `circle` | D | solid |
@@ -798,7 +799,7 @@ from −X; Z up. Origin: where the bulkhead pipe crosses the bulkhead beam.
 | Bulkhead pipe | BHP1, BHP2 | Y = 0, X −out → 0 → in, through the bulkhead beam's mid node; a zero length side is left out | BulkheadPipe |
 | Side beams | SB1–SB12 | Y = ∓W/2, X 0 → L, split at every slider end and at the yoke hinge (stations 0, xa₀, xa₁, yx, xb₀, xb₁, L), SB1–SB6 on −Y | BaseFrame |
 | End beam | EB1 | X = L | BaseFrame |
-| Slider beams | PSC1–PSC4 | One on each side of each yoke hinge: A from yx − sga − sl to yx − sga, B from yx + sgb to yx + sgb + sl; centreline sw/2 outside the side beam's outer face. PSC1, PSC2 on −Y; PSC3, PSC4 on +Y | SlideConnector |
+| Slider beams | PSC1–PSC8 | One on each side of each yoke hinge: A from yx − sga − sl to yx − sga, B from yx + sgb to yx + sgb + sl; centreline sw/2 outside the side beam's outer face. Each slider is two members split at its mid node (PSC1+2, PSC3+4 on −Y; PSC5+6, PSC7+8 on +Y) | SlideConnector |
 | Slider links | PSL1–PSL8 | From the side beam node to the slider at each slider end | SlideConnector |
 | Yoke hinges | YH1, YH2 | At X = yx on each side beam, outward in ∓Y from the side beam centreline to `ye` beyond its outer face (default 0.4 m), i.e. length = side beam plan half-width + ye | YokeHinge |
 
@@ -815,13 +816,82 @@ with them the hinge default moves to yx = 4 m so both sliders fit on the
 Checks: L, W > 0; 0 < yx < L; ye > 0; sl, sw, sga, sgb > 0; the
 bulkhead-side slider starts after X = 0 and the end-side slider ends
 before X = L; out, in ≥ 0; in < L; each profile
-one of RHS, I, CHS with all its dimensions. No supports are made: how the
-frame is held (mudmat bearing, slide connectors, yoke) is the user's
-choice. Default sizes are placeholders, not a design. The grid is set to
+one of RHS, I, CHS with all its dimensions. Default sizes are placeholders,
+not a design.
+
+Supports (default, editable afterwards with Edit → Support):
+
+| Node | Fixity | Represents |
+|---|---|---|
+| Yoke hinge outer ends (2) | ux, uy, uz | the yoke holding the frame at its hinges |
+| Slider mid nodes (4) | uz | the slide connector bearing vertically on the mudmat side |
+
+With these, the frame is stable: the two hinge pins leave only rotation
+about the line joining them, which the four vertical slider supports
+resist. A slider support is a linear two-way restraint; a negative
+vertical reaction there (shown as "pulls down (uplift)" on the results
+page) means a real sliding bearing would lift off, and the linear result
+does not hold for that case. The grid is set to
 the template's lines so further members can be drawn on them.
 
 Not yet modelled from the SSKM PLET tree: bearing surfaces,
 top frame, padeyes, mudmat, yoke arms beyond the hinge.
+
+### 8.7 Load case page and browser analysis (D18)
+
+The **Load case** button (header) opens a full-screen page over the
+model; **← Back to model** returns. It works on the editor's model
+(the draft, or the file open), so what it saves is one undo step, kept
+in the draft and written in the YAML.
+
+| Item | What |
+|---|---|
+| Load case name | Default **Installation-PipelineLoading Check** |
+| Bulkhead pipe end loading | Node: default the bulkhead pipe's outer end (the free end of a BulkheadPipe member furthest towards −X); any node can be picked. Forces Fx, Fy, Fz in kN and moments Mx, My, Mz in kNm, global axes, right-hand rule |
+| Material | E (GPa) and ν for all members; default 210 GPa, 0.3 (placeholder) |
+| Supports | Listed; edited in Edit → Support |
+| Save to model | Writes `load_cases` and `materials` into the model (4.5) |
+| Run analysis | Saves, then runs `solve.js` in the browser |
+| Results | Summary (largest displacement, displacement at the loaded node, largest von Mises stress, equilibrium residual, unknowns, time); reactions per support; members sorted by von Mises stress with internal forces at their worse end; deflected shape drawn over the model at an adjustable scale (default: largest displacement = 8 % of the model's largest dimension). **View on model** turns Solid off so the deflected centrelines show |
+
+Results belong to the model as it was at Run; any later edit removes
+them and the deflected shape, and the page asks for a new run.
+
+#### 8.7.1 Solver (`solve.js`, `frame3d/solve/static.py`)
+
+12-DOF Timoshenko element of 6.1 (φ from the shear areas below),
+transformation of 6.2 with the default local axes of 4.2, dense
+assembly, supports by partition (D10), Gaussian elimination with
+partial pivoting. A pivot below 1e-10 of the largest diagonal stops the
+run and names the DOF that is free to move ("a mechanism"); a node on no
+member is named too. Reactions are K u − F at the fixed DOFs. Member end
+forces f = k T u; internal forces at end i are −f_i, at end j +f_j
+(tension, and the right-hand senses of 4.4, positive). The equilibrium
+check sums applied loads and reactions, forces and moments about the
+origin, relative to the largest load.
+
+Refused with a message, not ignored: member loads, self-weight,
+releases, offsets, roll and reference vectors, springs, prescribed
+displacements, C and L sections.
+
+#### 8.7.2 Section properties for the solver (`props.js`, `frame3d/section/props.py`)
+
+Axes as 4.3: b along local y, d along local z; Iy about y (uses d), Iz
+about z (uses b).
+
+| Shape | A, Iy, Iz | J | Asy / Asz | Torsion τ = T / Wt |
+|---|---|---|---|---|
+| RHS (d, b, tf, tw) | exact, sharp corners | Bredt: 4 Am² / ∮ds/t, mid-line box (b − tw) × (d − tf) | 2 tf (b − tw) / 2 tw (d − tf) | Wt = 2 Am min(tf, tw) |
+| SHS | RHS with d = b, tf = tw = t | | | |
+| CHS (D, t) | exact | 2 I | A/2 / A/2 | Wt = 2 I / (D/2) |
+| I (d, b, tf, tw) | exact, no root radius | (2 b tf³ + (d − tf) tw³) / 3 | 5/6 · 2 b tf / (d − tf) tw | Wt = J / max(tf, tw) |
+
+Stress at each member end: σ = N/A + My z / Iy − Mz y / Iz, largest |σ|
+over the four outline corners (box, I) or round the outside (pipe,
+|N|/A + √(My² + Mz²) r / I); τ = T / Wt; σvm = √(σ² + 3τ²). Conservative
+(the largest σ and τ need not coincide) and without shear stress from
+Vy, Vz. Because there are no member loads yet, forces vary linearly
+along a member and the ends hold the extremes.
 
 **Not in E1.** Box select (E2), springs and prescribed displacements (E2), copy/repeat, mirror,
 subdivide, auto-split at crossing nodes (E3), text commands and table
@@ -852,6 +922,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| S1 | `viewer/`, section, element, solve | Browser linear elastic solver and Python twin (8.7.1, 8.7.2); load case page (8.7); PLET supports at hinge ends and slider mid nodes; RHS with separate flange and web thickness | Closed forms in Node and Python (Timoshenko cantilever in three directions, axial, torsion, propped beam 5P/16 and 3PL/16 to the shear-deformation margin, section properties by hand, unequal RHS); Python = browser on the PLET in two profile sets to 1e-9 (displacements, reactions, end forces, stresses); mechanism, missing material, unknown case, unsupported items refused; page driven in Chromium at desktop and phone size — **DONE 28 Dec 2026** |
 | E8 | `viewer/` | PLET: four slider beams (PSC), one each side of each yoke hinge, linked to split side beams | Node tests (31 members, 27 nodes, slider and link geometry by hand, every link on a side beam node, parameters move them, sliders past either end refused); parity of a split, reassigned and moved PLET — **DONE 28 Dec 2026** |
 | E7 | `viewer/` | Add node (at a point, or relative to a node with optional member); section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |
 | E6 | `viewer/` | Move node tool with free ends following; Undo/Redo in the panel's top bar | Node tests (hinge root moves its tip; tip stays when unticked; merge, no-op and bad input refused; supports follow); parity after a move; driven at desktop and phone size — **DONE 28 Dec 2026** |

@@ -11,6 +11,7 @@ import { parseBundle, BundleError } from './bundle.js';
 import { createScene } from './scene.js';
 import { createUI } from './ui.js';
 import { createEditor } from './editor.js';
+import { createLoadsPage } from './loads.js';
 
 const $ = id => document.getElementById(id);
 const status = $('status');
@@ -54,8 +55,16 @@ const editor = createEditor(view, ui, {
   onModel: b => {
     $('title').textContent = b.model.title;
     say(`${b.members.length} members · ${b.nodes.size} nodes · ${b.sections.length} sections · editing`);
+    loads?.modelChanged();
   },
 }, () => currentRaw);
+const lpIds = ['back', 'name', 'node', 'nodeNote', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz', 'E', 'nu', 'sup',
+  'save', 'run', 'msg', 'results', 'summary', 'showDef', 'scale', 'view', 'react', 'mem'];
+const loads = createLoadsPage(view, ui, editor, {
+  page: $('loads'), open: $('loadsOpen'), solid: document.querySelector('[data-layer="solid"]'),
+  ...Object.fromEntries(lpIds.map(id => [id, $(`lp-${id}`)])),
+});
+window.__frame3dLoads = loads;
 // Read by tools/smoke_viewer.mjs to tap model points in a headless browser.
 window.__frame3dEditor = editor;
 
@@ -101,6 +110,7 @@ async function start() {
   picker.hidden = index.length === 0;
   picker.addEventListener('change', () => {
     editor.reset();
+    loads.modelChanged();
     $('editToggle').setAttribute('aria-pressed', 'false');
     loadBundle(picker.value);
   });

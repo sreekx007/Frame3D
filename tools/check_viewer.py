@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """check_viewer.py -- enforce the web viewer's module rule (spec 8.3).
 
-    outline -> axes -> bundle -> geom -> field -> model -> scene -> ui
-            -> editor
+    outline -> props -> axes -> bundle -> geom -> field -> solve -> model
+            -> scene -> ui -> editor -> loads
 
   1. order: a module may import only itself or modules to its left;
-  2. purity: outline, axes, bundle, geom, field and model may not import
+  2. purity: outline, props, axes, bundle, geom, field, solve and model
+     may not import
      three.js at all, so they run under `node --test` and can be compared
      with Python (V14; frame3d/tests/test_editor_parity.py).
 
@@ -25,10 +26,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / 'viewer' / 'src'
 
-ORDER = ('outline', 'axes', 'bundle', 'geom', 'field', 'model', 'scene',
-         'ui', 'editor')
+ORDER = ('outline', 'props', 'axes', 'bundle', 'geom', 'field', 'solve',
+         'model', 'scene', 'ui', 'editor', 'loads')
 INDEX = {m: i for i, m in enumerate(ORDER)}
-PURE = {'outline', 'axes', 'bundle', 'geom', 'field', 'model'}
+PURE = {'outline', 'props', 'axes', 'bundle', 'geom', 'field', 'solve', 'model'}
 
 # `import x from '...'`, `import '...'`, `export ... from '...'`, and
 # dynamic `import('...')`. Comments are stripped first so a commented-out

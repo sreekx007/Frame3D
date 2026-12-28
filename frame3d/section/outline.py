@@ -140,17 +140,20 @@ def _rect_loop(b: float, d: float) -> Loop:
 # Library
 # ---------------------------------------------------------------------------
 
-def rhs(d: float, b: float, t: float) -> Outline:
-    """Rectangular hollow section, depth d (along z), width b, wall t."""
-    _positive('RHS', d=d, b=b, t=t)
-    if 2 * t >= min(b, d):
-        raise ValueError(f'RHS: wall t={t} leaves no hole in {b} x {d}')
-    return _centred('RHS', _rect_loop(b, d), [_rect_loop(b - 2 * t, d - 2 * t)])
+def rhs(d: float, b: float, tf: float, tw: float) -> Outline:
+    """Rectangular hollow section, depth d (along z), width b, flange
+    plates tf thick (top and bottom, horizontal) and web plates tw thick
+    (the two sides, vertical). A model file may give one wall t for both;
+    from_params turns it into tf = tw = t."""
+    _positive('RHS', d=d, b=b, tf=tf, tw=tw)
+    if 2 * tf >= d or 2 * tw >= b:
+        raise ValueError(f'RHS: walls tf={tf}, tw={tw} leave no hole in {b} x {d}')
+    return _centred('RHS', _rect_loop(b, d), [_rect_loop(b - 2 * tw, d - 2 * tf)])
 
 
 def shs(b: float, t: float) -> Outline:
     """Square hollow section: RHS with d = b."""
-    o = rhs(b, b, t)
+    o = rhs(b, b, t, t)
     return Outline('SHS', o.exterior, o.holes)
 
 
@@ -205,7 +208,7 @@ def angle(d: float, b: float, t: float) -> Outline:
 # parameter names it takes. One table so the reader and the tests cannot
 # drift from the functions.
 LIBRARY = {
-    'RHS': (rhs,       ('d', 'b', 't')),
+    'RHS': (rhs,       ('d', 'b', 'tf', 'tw')),
     'SHS': (shs,       ('b', 't')),
     'CHS': (chs,       ('D', 't')),
     'I':   (i_section, ('d', 'b', 'tf', 'tw')),
@@ -221,6 +224,12 @@ def from_params(shape: str, params: dict) -> Outline:
         raise ValueError(f'unknown section shape {shape!r}; '
                          f'known: {", ".join(LIBRARY)}')
     fn, names = LIBRARY[shape]
+    if shape == 'RHS' and 't' in params:
+        # One wall for both plates, as RHS files have always been written.
+        if 'tf' in params or 'tw' in params:
+            raise ValueError('RHS: give t, or tf and tw, not both')
+        params = {**{k: v for k, v in params.items() if k != 't'},
+                  'tf': params['t'], 'tw': params['t']}
     extra = set(params) - set(names)
     missing = set(names) - set(params)
     if extra or missing:

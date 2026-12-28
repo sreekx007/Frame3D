@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Frame3D Viewer</title>
-<meta name="claude:search" content="A 3D viewer for structural beam frames. Members are drawn as their true cross sections extruded along each line, with plan, front, side and 3D views, labels, local axes and tap-to-inspect member details. An Edit mode builds frames from grid lines, levels and templates (including a PLET base frame with bulkhead beam, bulkhead pipe and yoke hinges) by tapping grid points, splits members to vary their profile, adds supports and sections, and shows the model file as YAML to copy. Similar to the model view of a structural analysis program.">
+<meta name="claude:search" content="A 3D viewer for structural beam frames. Members are drawn as their true cross sections extruded along each line, with plan, front, side and 3D views, labels, local axes and tap-to-inspect member details. An Edit mode builds frames from grid lines, levels and templates (including a PLET base frame with bulkhead beam, bulkhead pipe and yoke hinges) by tapping grid points, splits members to vary their profile, adds supports and sections, and shows the model file as YAML to copy. A Load case page takes nodal forces and moments (such as pipeline loading on the bulkhead pipe end), runs a linear elastic 3D frame analysis in the browser, and shows reactions, member forces, stresses and the deflected shape. Similar to a structural analysis program.">
 <!--
   Frame3D web viewer (spec docs/FRAME3D_SPEC.md section 8.3).
 
@@ -129,6 +129,43 @@
   #editToggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
   button:disabled { opacity: 0.45; cursor: default; }
 
+  /* ---- Load case page (spec 8.7): full screen over the model. ---- */
+  #loads { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
+           padding: 0 0 calc(24px + env(safe-area-inset-bottom)); }
+  #loads[hidden] { display: none; }
+  #lp-top { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center;
+            padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top));
+            background: var(--panel); border-bottom: 1px solid var(--line-ui); }
+  #lp-top h2 { font-size: 16px; margin: 0; }
+  #loads .lp-body { max-width: 860px; margin: 0 auto; padding: 8px 14px; }
+  #loads h3 { font-size: 15px; margin: 18px 0 6px; }
+  #loads h4 { font-size: 13px; margin: 14px 0 4px; color: var(--muted); }
+  #loads .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  #loads .field { display: grid; gap: 2px; margin: 6px 0; }
+  #loads .field span { color: var(--muted); font-size: 12px; }
+  #loads input, #loads select { font: inherit; font-size: 16px; color: var(--fg);
+            background: var(--panel); border: 1px solid var(--line-ui); border-radius: 6px;
+            padding: 6px 8px; min-height: 36px; width: 100%; }
+  #loads input[type="checkbox"] { width: auto; min-height: 0; }
+  #loads .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 360px; }
+  table.lp-in { border-collapse: collapse; width: 100%; max-width: 520px; }
+  table.lp-in th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px 4px 0; }
+  table.lp-in td { padding: 3px; }
+  #loads .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  #loads button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  #lp-msg { font-size: 13px; min-height: 18px; }
+  #lp-msg[data-kind="warn"] { color: var(--error); }
+  #lp-summary { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 6px 0; }
+  #lp-summary dt { color: var(--muted); }
+  #lp-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .lp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.lp-out { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.lp-out th, table.lp-out td { padding: 4px 8px; border-bottom: 1px solid var(--line-ui); text-align: right; }
+  table.lp-out tr:first-child th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--bg); }
+  table.lp-out th:first-child, table.lp-out td:nth-child(2), table.lp-out td:nth-child(3) { text-align: left; }
+  table.lp-out .strong { font-weight: 700; }
+  table.lp-out .warn { color: var(--error); text-align: left; }
+  body.loads-open header, body.loads-open #editor { visibility: hidden; }
   /* Phone: the four-pane layout is too small to read (spec 8.3). */
   @media (max-width: 700px) {
     [data-view="quad"] { display: none; }
@@ -164,6 +201,7 @@
     <button data-view="quad">4 views</button>
     <button id="fit" title="Fit model to view">Fit</button>
     <button id="editToggle" aria-pressed="false" title="Define nodes, members and supports">Edit</button>
+    <button id="loadsOpen" title="Load case, analysis and results">Load case</button>
   </div>
   <div class="group" role="group" aria-label="Show">
     <label class="tog"><input type="checkbox" data-layer="solid" checked> Solid</label>
@@ -174,6 +212,62 @@
     <label class="tog"><input type="checkbox" data-layer="supports" checked> Supports</label>
   </div>
 </header>
+
+<section id="loads" hidden aria-label="Load case">
+  <div id="lp-top">
+    <button id="lp-back">← Back to model</button>
+    <h2>Load case</h2>
+  </div>
+  <div class="lp-body">
+    <label class="field"><span>Load case name</span><input id="lp-name" autocomplete="off"></label>
+
+    <h3>Bulkhead pipe end loading</h3>
+    <label class="field"><span>Applied at node</span><select id="lp-node"></select></label>
+    <div class="note" id="lp-nodeNote"></div>
+    <table class="lp-in">
+      <tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>
+      <tr><th>Force (kN)</th>
+        <td><input id="lp-Fx" inputmode="decimal" autocomplete="off" aria-label="Fx kN"></td>
+        <td><input id="lp-Fy" inputmode="decimal" autocomplete="off" aria-label="Fy kN"></td>
+        <td><input id="lp-Fz" inputmode="decimal" autocomplete="off" aria-label="Fz kN"></td></tr>
+      <tr><th>Moment (kNm)</th>
+        <td><input id="lp-Mx" inputmode="decimal" autocomplete="off" aria-label="Mx kNm"></td>
+        <td><input id="lp-My" inputmode="decimal" autocomplete="off" aria-label="My kNm"></td>
+        <td><input id="lp-Mz" inputmode="decimal" autocomplete="off" aria-label="Mz kNm"></td></tr>
+    </table>
+    <div class="note">Signs follow the global axes; moments by the right-hand rule. Use negative values for loads towards −X, −Y, −Z.</div>
+
+    <h3>Material (all members)</h3>
+    <div class="pair">
+      <label class="field"><span>E (GPa)</span><input id="lp-E" inputmode="decimal" autocomplete="off"></label>
+      <label class="field"><span>Poisson ratio ν</span><input id="lp-nu" inputmode="decimal" autocomplete="off"></label>
+    </div>
+
+    <h3>Supports</h3>
+    <div class="note" id="lp-sup"></div>
+
+    <div class="row">
+      <button id="lp-save">Save to model</button>
+      <button id="lp-run" class="primary">Run analysis</button>
+    </div>
+    <div id="lp-msg" role="status"></div>
+
+    <div id="lp-results" hidden>
+      <h3>Results — linear elastic</h3>
+      <dl id="lp-summary"></dl>
+      <div class="row">
+        <label class="tog"><input type="checkbox" id="lp-showDef" checked> Deflected shape on the model</label>
+        <label class="field" style="width:130px;margin:0"><span>Drawing scale ×</span><input id="lp-scale" inputmode="decimal" autocomplete="off"></label>
+        <button id="lp-view">View on model</button>
+      </div>
+      <h4>Reactions (on the structure, global axes)</h4>
+      <div class="lp-scroll"><table class="lp-out" id="lp-react"></table></div>
+      <h4>Members, worst end first (internal forces, local axes; N tension +)</h4>
+      <div class="lp-scroll"><table class="lp-out" id="lp-mem"></table></div>
+      <div class="note">σ: largest axial + biaxial bending stress at the section's outer corners (pipe: outer surface). τ: torsional shear. σvm = √(σ² + 3τ²), conservative; shear from Vy, Vz is not included. Section J and shear areas are thin-wall formulas. Results for checking, not a design verification.</div>
+    </div>
+  </div>
+</section>
 
 <aside id="editor" aria-label="Model editor">
   <div id="ed-top">

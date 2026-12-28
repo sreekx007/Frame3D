@@ -44,7 +44,49 @@ export const DEFAULT_SECTION = { id: 'RHS600x300x20', shape: 'RHS', d: 0.6, b: 0
 export function emptyModel(title = 'Untitled frame', section = DEFAULT_SECTION) {
   const { id, ...sec } = section;
   return { title, grid: { x: [0], y: [0], z: [0] }, sections: { [id]: sec },
-           nodes: {}, members: {}, supports: {} };
+           nodes: {}, members: {}, supports: {},
+           materials: { [DEFAULT_MATERIAL.id]: { E: DEFAULT_MATERIAL.E, nu: DEFAULT_MATERIAL.nu } },
+           load_cases: {} };
+}
+
+// One material for every member unless a member names its own (solve.js).
+// Placeholder steel, not a design value.
+export const DEFAULT_MATERIAL = { id: 'Steel', E: 210e9, nu: 0.3 };
+
+export function setMaterial(model, id, E, nu) {
+  if (!(E > 0)) return { error: 'E must be a positive number' };
+  if (!(nu > -1 && nu < 0.5)) return { error: 'Poisson ratio must be between -1 and 0.5' };
+  return { model: { ...model, materials: { ...(model.materials ?? {}), [id]: { E, nu } } } };
+}
+
+// --------------------------------------------------------------------------
+// Load cases (spec 4.5): nodal loads in global axes, N and N m.
+// --------------------------------------------------------------------------
+
+export const PIPELINE_CASE = 'Installation-PipelineLoading Check';
+
+// The bulkhead pipe's outer (pipeline-side) end: the free end of a
+// BulkheadPipe member, the one furthest towards -X. Null if none.
+export function bulkheadPipeEnd(model) {
+  const uses = new Map();
+  for (const e of Object.values(model.members)) for (const n of [e.i, e.j]) uses.set(n, (uses.get(n) ?? 0) + 1);
+  const ends = Object.values(model.members).filter(e => e.entity === 'BulkheadPipe')
+    .flatMap(e => [e.i, e.j]).filter(n => uses.get(n) === 1);
+  ends.sort((a, b) => model.nodes[a][0] - model.nodes[b][0]);
+  return ends[0] ?? null;
+}
+
+// Set the load at one node in a case, replacing any earlier load there;
+// loads at other nodes in the case stay. F and M are [x, y, z].
+export function setNodalLoad(model, name, node, F, M) {
+  if (!String(name ?? '').trim()) return { error: 'the load case needs a name' };
+  if (!(node in model.nodes)) return { error: `no node ${node}` };
+  if (![...F, ...M].every(Number.isFinite)) return { error: 'forces and moments must be numbers' };
+  const cases = { ...(model.load_cases ?? {}) };
+  const nodal = (cases[name]?.nodal ?? []).filter(l => l.node !== node);
+  nodal.push({ node, F: F.map(snap), M: M.map(snap) });
+  cases[name] = { ...(cases[name] ?? {}), nodal };
+  return { model: { ...model, load_cases: cases } };
 }
 
 // --------------------------------------------------------------------------
@@ -408,7 +450,8 @@ export const TEMPLATES = {
 // A section from a shape and dimensions in mm: {id, shape, dims in m}.
 // The id is the shape and the mm dimensions, e.g. RHS600x300x20, so two
 // roles given the same profile share one section entry.
-export function sectionFromMM(shape, mm) {
+export function sectionFromMM(shape, mm0) {
+  const mm = compactRHS(shape, mm0);
   const names = Object.keys(mm).filter(k => k !== 'shape');
   const dims = Object.fromEntries(names.map(k => [k, snap(Number(mm[k]) / 1000)]));
   fromParams(shape, dims);                         // validates keys and sizes
@@ -425,7 +468,8 @@ export function sectionFromMM(shape, mm) {
 //   Side beams     SB1-SB4      Y = -/+W/2, split at yx     entity BaseFrame
 //   End beam       EB1          X = L                       entity BaseFrame
 //   Yoke hinges    YH1, YH2     at X = yx, outward in Y     entity YokeHinge
-//   Slider beams   PSC1-PSC4    one each side of each hinge entity SlideConnector
+//   Slider beams   PSC1-PSC8    one each side of each hinge, entity SlideConnector
+//                               in halves (mid node for its support)
 //   Slider links   PSL1-PSL8    slider ends to side beam    entity SlideConnector
 //
 // Slider beams follow the SSKM foundation tool's PSC (slide connector on
@@ -506,10 +550,16 @@ function buildPletBaseFrame(p) {
   // Yoke hinges, outward from each side beam.
   add([yx, -w, z], [yx, -w - yh, z], S.yh, 'YH', 'YokeHinge');
   add([yx, w, z], [yx, w + yh, z], S.yh, 'YH', 'YokeHinge');
-  // Slider beams, one each side of each hinge, with a link at each end.
-  const yo = hw + sw / 2;
+  // Slider beams, one each side of each hinge, in two halves so each has a
+  // mid node for its vertical support; a link at each end.
+  const yo = hw + sw / 2, mids = [];
   for (const sy of [-1, 1]) {
-    for (const [x0, x1] of [xa, xb]) add([x0, sy * (w + yo), z], [x1, sy * (w + yo), z], S.psc, 'PSC', 'SlideConnector');
+    for (const [x0, x1] of [xa, xb]) {
+      const xm = (x0 + x1) / 2, y = sy * (w + yo);
+      add([x0, y, z], [xm, y, z], S.psc, 'PSC', 'SlideConnector');
+      add([xm, y, z], [x1, y, z], S.psc, 'PSC', 'SlideConnector');
+      mids.push([xm, y, z]);
+    }
   }
   for (const sy of [-1, 1]) {
     for (const [x0, x1] of [xa, xb]) for (const x of [x0, x1]) {
@@ -517,12 +567,26 @@ function buildPletBaseFrame(p) {
     }
   }
 
+  // Supports: yoke hinge outer ends held in X, Y, Z; slider mid nodes in Z.
+  m = setSupport(m, [findNode(m, [yx, -w - yh, z]), findNode(m, [yx, w + yh, z])], SUPPORT_PRESETS.pinned);
+  m = setSupport(m, mids.map(p => findNode(m, p)), SUPPORT_PRESETS.roller);
   const yo2 = w + hw + sw / 2;
   return setGrid(m, { x: [-out, 0, inn, ...stations], y: [-w - yh, -yo2, -w, 0, w, yo2, w + yh], z: [z] });
 }
 
 // The name a section gets when the user gives none: shape + mm dims.
-export function autoSectionId(shape, dims) {
+// RHS with equal flange and web plates is written {d, b, t}, so such
+// sections keep the names and files they have always had (RHS600x300x20);
+// unequal ones are {d, b, tf, tw} (RHS600x300x25x16).
+export function compactRHS(shape, dims) {
+  if (shape !== 'RHS') return dims;
+  const { tf, tw, t, ...rest } = dims;
+  if (t != null) return dims;
+  return Number(tf) === Number(tw) ? { ...rest, t: tf } : dims;
+}
+
+export function autoSectionId(shape, dims0) {
+  const dims = compactRHS(shape, dims0);
   return `${shape}${Object.values(dims).map(v => fmt(Math.round(v * 1e6) / 1e3)).join('x')}`;
 }
 
@@ -620,6 +684,17 @@ export function toYAML(model) {
     L.push('', 'supports:');
     for (const [id, s] of Object.entries(model.supports)) L.push(`  ${key(id)}: ${flowMap(s)}`);
   }
+  if (Object.keys(model.materials ?? {}).length) {
+    L.push('', '# E in Pa. Members without a material use the only one here.', 'materials:');
+    for (const [id, m] of Object.entries(model.materials)) L.push(`  ${key(id)}: ${flowMap(m)}`);
+  }
+  if (Object.keys(model.load_cases ?? {}).length) {
+    L.push('', '# Nodal loads, global axes: F in N, M in N m.', 'load_cases:');
+    for (const [id, c] of Object.entries(model.load_cases)) {
+      L.push(`  ${key(id)}:`, '    nodal:');
+      for (const l of c.nodal ?? []) L.push(`      - ${flowMap(l)}`);
+    }
+  }
   return L.join('\n') + '\n';
 }
 
@@ -655,6 +730,8 @@ export function toBundle(model) {
     model: { title: model.title, units: 'SI' },
     nodes: { ids, xyz: ids.map(n => model.nodes[n]) },
     members, sections, supports,
+    ...(Object.keys(model.materials ?? {}).length ? { materials: model.materials } : {}),
+    ...(Object.keys(model.load_cases ?? {}).length ? { load_cases: model.load_cases } : {}),
   };
 }
 
@@ -676,6 +753,8 @@ export function fromBundle(raw) {
     }
   }
   for (const s of raw.supports ?? []) m.supports[s.node] = { fix: [...s.fix] };
+  if (raw.materials) m.materials = structuredClone(raw.materials);
+  if (raw.load_cases) m.load_cases = structuredClone(raw.load_cases);
   const coords = c => Object.values(m.nodes).map(p => p[c]);
   const g = [0, 1, 2].map(c => (coords(c).length ? uniqSorted(coords(c)) : [0]));
   m.grid = { x: g[0], y: g[1], z: g[2] };

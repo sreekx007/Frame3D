@@ -143,6 +143,10 @@ def build(model: dict) -> dict:
         'members': members,
         'sections': sections,
         'supports': supports,
+        # Analysis input, carried verbatim so the viewer's editor and its
+        # browser solver (viewer/src/solve.js) get the whole model back.
+        **({'materials': model['materials']} if model.get('materials') else {}),
+        **({'load_cases': model['load_cases']} if model.get('load_cases') else {}),
     }
 
 

@@ -205,5 +205,11 @@
    ]
   }
  ],
- "supports": []
+ "supports": [],
+ "materials": {
+  "Steel": {
+   "E": 210000000000,
+   "nu": 0.3
+  }
+ }
 }

@@ -63,6 +63,20 @@ export function createScene(canvas, labelHost) {
   overlay.renderOrder = 20;
   scene.add(overlay);
 
+  // Owned by the load case page (loads.js): the deflected shape. load()
+  // never clears it either; the page clears it when results go stale.
+  const results = new THREE.Group();
+  results.renderOrder = 21;
+  scene.add(results);
+  const resultMat = new THREE.LineBasicMaterial({ color: 0xd0392b, depthTest: false });
+  function setResultLines(lines) {
+    for (const o of [...results.children]) { o.geometry?.dispose(); results.remove(o); }
+    for (const pts of lines ?? []) {
+      const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(...p)));
+      results.add(new THREE.Line(g, resultMat));
+    }
+  }
+
   const state = { view: 'iso', bounds: null };
   const size = new THREE.Vector2();
 
@@ -294,7 +308,7 @@ export function createScene(canvas, labelHost) {
   const pickables = () => groups.solid.children;
 
   return {
-    renderer, scene, persp, ortho, state, pickables, overlay,
+    renderer, scene, persp, ortho, state, pickables, overlay, setResultLines,
     load, resize, render, fit, setView, show, cameraFor, applyTheme,
     version: THREE.REVISION,
   };

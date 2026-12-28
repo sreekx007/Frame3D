@@ -14,7 +14,11 @@
 
 import * as THREE from 'three';
 import * as M from './model.js';
-import { LIBRARY } from './outline.js';
+import { LIBRARY, canonical } from './outline.js';
+
+// Field labels: which plate a thickness belongs to.
+const DIM_LABEL = { d: 'd depth', b: 'b width', t: 't wall', tf: 'tf flange', tw: 'tw web', D: 'D outside' };
+const dimLabel = k => `${DIM_LABEL[k] ?? k} (mm)`;
 import { parseBundle } from './bundle.js';
 
 const SNAP_PX = 28;
@@ -348,14 +352,19 @@ export function createEditor(view, ui, els, getBundleRaw) {
     const memo = { [def.section.shape]: def.section };
     const fill = () => {
       const [, names] = LIBRARY[sel.value];
-      const had = memo[sel.value] ?? {};
+      const { shape: _sh, ...had0 } = memo[sel.value] ?? {};
+      const had = canonical(sel.value, had0);
       dims.replaceChildren(...names.map(n => {
         const l = document.createElement('label'); l.className = 'field small';
-        const sp = document.createElement('span'); sp.textContent = `${n} (mm)`;
+        const sp = document.createElement('span'); sp.textContent = dimLabel(n);
         const inp = document.createElement('input');
         inp.id = `tpl-${k}-${n}`; inp.inputMode = 'decimal'; inp.autocomplete = 'off';
         inp.value = had[n] ?? '';
-        inp.addEventListener('change', () => { (memo[sel.value] ??= { shape: sel.value })[n] = inp.value; });
+        inp.addEventListener('change', () => {
+          const cur = memo[sel.value] ??= { shape: sel.value };
+          if ('t' in cur) { cur.tf = cur.tw = cur.t; delete cur.t; }
+          cur[n] = inp.value;
+        });
         l.append(sp, inp);
         return l;
       }));
@@ -381,11 +390,13 @@ export function createEditor(view, ui, els, getBundleRaw) {
 
   // Section form: dimension fields follow the shape; values in mm.
   // `vals` (dims in m) fills them, e.g. when an existing section is picked.
-  function showSectionFields(vals = {}) {
+  function showSectionFields(vals0 = {}) {
     const [, names] = LIBRARY[els.secShape.value];
+    const { shape: _sh, ...v0 } = vals0;
+    const vals = canonical(els.secShape.value, v0);
     els.secDims.replaceChildren(...names.map(k => {
       const l = document.createElement('label'); l.className = 'field small';
-      const span = document.createElement('span'); span.textContent = `${k} (mm)`;
+      const span = document.createElement('span'); span.textContent = dimLabel(k);
       const inp = document.createElement('input');
       inp.id = `sec-${k}`; inp.name = k; inp.inputMode = 'decimal'; inp.autocomplete = 'off';
       if (vals[k] != null) inp.value = M.fmt(Math.round(vals[k] * 1e6) / 1e3);
@@ -427,7 +438,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   function readSectionForm() {
     const shape = els.secShape.value, [, names] = LIBRARY[shape];
     const dims = Object.fromEntries(names.map(k => [k, M.snap(num($(`sec-${k}`).value, k) / 1000)]));
-    return { shape, dims };
+    return { shape, dims: M.compactRHS(shape, dims) };
   }
 
   const num = (v, what) => {
@@ -623,10 +634,9 @@ export function createEditor(view, ui, els, getBundleRaw) {
   });
 
   // ------------------------------------------------------------ enter/exit
-  function enter() {
-    active = true;
-    document.body.classList.add('editing');
-    ui.setPicking(false);
+  // Make sure there is a model to work on (the draft, or the open file),
+  // without entering Edit mode -- the load case page uses this.
+  function ensure() {
     if (!hist) {
       // Start from the draft only if it was made from the file now open;
       // otherwise the file the user picked wins (an old draft used to hide
@@ -645,6 +655,14 @@ export function createEditor(view, ui, els, getBundleRaw) {
       hist = new M.History(start);
       say(note);
     }
+    return hist.now;
+  }
+
+  function enter() {
+    active = true;
+    document.body.classList.add('editing');
+    ui.setPicking(false);
+    ensure();
     showTemplateFields();
     showSectionFields();
     if (view.state.view === 'quad' || view.state.view === 'iso') ui.setView(plane.view);
@@ -676,5 +694,14 @@ export function createEditor(view, ui, els, getBundleRaw) {
   // A different file was picked: the next Edit starts from it.
   function reset() { if (active) exit(); hist = null; }
 
-  return { enter, exit, reset, clientOf, get model() { return hist?.now; } };
+  // A change made outside the editor panel (the load case page): one undo
+  // step like any other, saved in the draft, drawn if editing.
+  function apply(next, note) {
+    ensure();
+    if (hist.push(next)) { first = null; saveDraft(); if (active) redraw(); }
+    if (note) say(note);
+  }
+
+  return { enter, exit, reset, clientOf, ensure, apply, get active() { return active; },
+           get model() { return hist?.now; } };
 }

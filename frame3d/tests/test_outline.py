@@ -21,16 +21,28 @@ def _centroid_is_origin(o, tol=1e-12):
 def test_rhs_600x300x20():
     # The section of the first viewer example (examples/rect_frame_8x4).
     # A = 0.6*0.3 - 0.56*0.26 = 0.18 - 0.1456 = 0.0344 m^2
-    o = so.rhs(d=0.600, b=0.300, t=0.020)
+    o = so.from_params('RHS', {'d': 0.600, 'b': 0.300, 't': 0.020})
     assert o.area == pytest.approx(0.0344, rel=1e-12)
     _centroid_is_origin(o)
     # Depth along z, width along y (module docstring).
     assert o.bounds() == pytest.approx((-0.15, 0.15, -0.30, 0.30))
     assert len(o.holes) == 1
+    # One wall t is the same section as tf = tw = t.
+    assert so.rhs(0.6, 0.3, 0.02, 0.02).area == pytest.approx(o.area)
+
+
+def test_rhs_unequal_flange_and_web():
+    # Flanges 25, webs 16: hole (0.3 - 2*0.016) x (0.6 - 2*0.025) = 0.268 x 0.55
+    # A = 0.18 - 0.1474 = 0.0326 m^2
+    o = so.from_params('RHS', {'d': 0.6, 'b': 0.3, 'tf': 0.025, 'tw': 0.016})
+    assert o.area == pytest.approx(0.0326, rel=1e-12)
+    assert so._signed_area(o.holes[0]) == pytest.approx(-0.268 * 0.55)
+    with pytest.raises(ValueError, match='not both'):
+        so.from_params('RHS', {'d': 0.6, 'b': 0.3, 't': 0.02, 'tf': 0.02})
 
 
 def test_shs_is_rhs_with_equal_sides():
-    s, r = so.shs(0.2, 0.01), so.rhs(0.2, 0.2, 0.01)
+    s, r = so.shs(0.2, 0.01), so.rhs(0.2, 0.2, 0.01, 0.01)
     assert s.shape == 'SHS'
     assert s.area == pytest.approx(r.area)
     assert s.area == pytest.approx(0.2**2 - 0.18**2)
@@ -105,7 +117,7 @@ def test_winding_contract(shape, params):
 
 
 @pytest.mark.parametrize('shape, params, msg', [
-    ('RHS', {'d': 0.6, 'b': 0.3, 't': 0.2}, 'leaves no hole'),
+    ('RHS', {'d': 0.6, 'b': 0.3, 't': 0.2}, 'leave no hole'),
     ('RHS', {'d': 0.6, 'b': 0.3}, 'missing'),
     ('RHS', {'d': 0.6, 'b': 0.3, 't': 0.02, 'r_out': 0.03}, 'unknown'),
     ('RHS', {'d': -0.6, 'b': 0.3, 't': 0.02}, 'positive'),

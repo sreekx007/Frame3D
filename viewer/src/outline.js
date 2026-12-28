@@ -53,14 +53,16 @@ function positive(shape, dims) {
 
 const rect = (b, d) => [[-b / 2, -d / 2], [b / 2, -d / 2], [b / 2, d / 2], [-b / 2, d / 2]];
 
-export function rhs({ d, b, t }) {
-  positive('RHS', { d, b, t });
-  if (2 * t >= Math.min(b, d)) throw new Error(`RHS: wall t=${t} leaves no hole in ${b} x ${d}`);
-  return centred('RHS', rect(b, d), [rect(b - 2 * t, d - 2 * t)]);
+// Flange plates tf (top and bottom), web plates tw (sides). fromParams
+// also takes one wall t for both, as RHS files have always been written.
+export function rhs({ d, b, tf, tw }) {
+  positive('RHS', { d, b, tf, tw });
+  if (2 * tf >= d || 2 * tw >= b) throw new Error(`RHS: walls tf=${tf}, tw=${tw} leave no hole in ${b} x ${d}`);
+  return centred('RHS', rect(b, d), [rect(b - 2 * tw, d - 2 * tf)]);
 }
 
 export function shs({ b, t }) {
-  return { ...rhs({ d: b, b, t }), shape: 'SHS' };
+  return { ...rhs({ d: b, b, tf: t, tw: t }), shape: 'SHS' };
 }
 
 export function chs({ D, t }, nSeg = 48) {
@@ -96,7 +98,7 @@ export function angle({ d, b, t }) {
 
 // Shape key -> builder and its parameter names, as outline.py's LIBRARY.
 export const LIBRARY = {
-  RHS: [rhs, ['d', 'b', 't']],
+  RHS: [rhs, ['d', 'b', 'tf', 'tw']],
   SHS: [shs, ['b', 't']],
   CHS: [chs, ['D', 't']],
   I:   [iSection, ['d', 'b', 'tf', 'tw']],
@@ -104,9 +106,18 @@ export const LIBRARY = {
   L:   [angle, ['d', 'b', 't']],
 };
 
+// RHS given as {d, b, t}: the same as tf = tw = t.
+export function canonical(shape, params) {
+  if (shape !== 'RHS' || !('t' in params)) return params;
+  if ('tf' in params || 'tw' in params) throw new Error('RHS: give t, or tf and tw, not both');
+  const { t, ...rest } = params;
+  return { ...rest, tf: t, tw: t };
+}
+
 export function fromParams(shape, params) {
   if (!(shape in LIBRARY)) throw new Error(`unknown section shape ${shape}`);
   const [fn, names] = LIBRARY[shape];
+  params = canonical(shape, params);
   const extra = Object.keys(params).filter(k => !names.includes(k));
   const missing = names.filter(k => !(k in params));
   if (extra.length || missing.length) {
