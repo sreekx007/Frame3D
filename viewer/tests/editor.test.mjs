@@ -136,27 +136,36 @@ test('history: undo, redo, a new action clears redo', () => {
 });
 
 test('PLET base frame: members, entities, connectivity worked by hand', () => {
-  const m = M.TEMPLATES.plet.build({});            // defaults: 8 x 4, pipe -1 .. 1.5, hinge at 2
-  // 2 bulkhead beam halves + 4 side-beam parts + 1 end beam + 2 pipe parts + 2 hinges = 11
-  assert.deepEqual(Object.keys(m.members),
-    ['BHB1', 'BHB2', 'SB1', 'SB2', 'SB3', 'SB4', 'EB1', 'BHP1', 'BHP2', 'YH1', 'YH2']);
+  const m = M.TEMPLATES.plet.build({});   // defaults: 8 x 4, hinge at 4, sliders 2 m long, 1 m gaps
+  // 2 bulkhead beam + 12 side-beam parts + 1 end + 2 pipe + 2 hinges + 4 sliders + 8 links = 31
+  const ids = Object.keys(m.members);
+  assert.equal(ids.length, 31);
+  const count = pre => ids.filter(k => new RegExp(`^${pre}\\d+$`).test(k)).length;
+  assert.deepEqual(['BHB', 'SB', 'EB', 'BHP', 'YH', 'PSC', 'PSL'].map(count), [2, 12, 1, 2, 2, 4, 8]);
   const ent = id => m.members[id].entity;
-  assert.deepEqual(['BHB1', 'BHP1', 'SB1', 'EB1', 'YH1'].map(ent),
-    ['Bulkhead', 'BulkheadPipe', 'BaseFrame', 'BaseFrame', 'YokeHinge']);
-  // 4 corners + bulkhead mid + 2 hinge roots + 2 pipe ends + 2 hinge tips = 11
-  assert.equal(Object.keys(m.nodes).length, 11);
+  assert.deepEqual(['BHB1', 'BHP1', 'SB1', 'EB1', 'YH1', 'PSC1', 'PSL1'].map(ent),
+    ['Bulkhead', 'BulkheadPipe', 'BaseFrame', 'BaseFrame', 'YokeHinge', 'SlideConnector', 'SlideConnector']);
+  // Side beam stations 0, 1, 3, 4, 5, 7, 8 on each side (14) + bulkhead mid + 2 pipe ends
+  // + 2 hinge tips + 8 slider ends = 27
+  assert.equal(Object.keys(m.nodes).length, 27);
   const at = p => M.findNode(m, p);
-  // The pipe passes through the bulkhead beam's mid node: one node shared by four members.
   const mid = at([0, 0, 0]);
   assert.equal(Object.values(m.members).filter(e => e.i === mid || e.j === mid).length, 4);
-  // Each hinge joins its side beam at the split node, and points outward.
-  // Tip = side beam centreline 2 m + half its 300 mm width + 400 mm outside = 2.55 m.
-  assert.equal(m.members.YH1.i, at([2, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [2, -2.55, 0]);
-  assert.equal(m.members.YH2.i, at([2, 2, 0]));  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.55, 0]);
-  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS324x20']);
+  // Hinge on the side beam at x = 4, tip 0.15 + 0.4 outside: 2.55.
+  assert.equal(m.members.YH1.i, at([4, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [4, -2.55, 0]);
+  // Sliders: one each side of each hinge, centreline 0.15 + 0.2/2 = 0.25 outside the side beam axis.
+  const span = id => [m.nodes[m.members[id].i], m.nodes[m.members[id].j]];
+  assert.deepEqual(span('PSC1'), [[1, -2.25, 0], [3, -2.25, 0]]);
+  assert.deepEqual(span('PSC2'), [[5, -2.25, 0], [7, -2.25, 0]]);
+  assert.deepEqual(span('PSC3'), [[1, 2.25, 0], [3, 2.25, 0]]);
+  assert.deepEqual(span('PSC4'), [[5, 2.25, 0], [7, 2.25, 0]]);
+  // Each slider end is linked to a side beam node.
+  assert.deepEqual(span('PSL1'), [[1, -2, 0], [1, -2.25, 0]]);
+  for (let k = 1; k <= 8; k++) assert.ok(Object.values(m.members).some(e => e.entity === 'BaseFrame' &&
+    (e.i === m.members[`PSL${k}`].i || e.j === m.members[`PSL${k}`].i)), `PSL${k} joins a side beam`);
+  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS324x20', 'RHS200x200x12']);
   assert.deepEqual(Object.keys(m.supports), []);
 });
-
 test('PLET base frame: profiles per role, zero-length pipe side omitted, bad input refused', () => {
   const m = M.TEMPLATES.plet.build({
     in: '0',
@@ -165,32 +174,36 @@ test('PLET base frame: profiles per role, zero-length pipe side omitted, bad inp
   });
   assert.equal(m.members.BHB1.section, 'I610x230x20x12');
   assert.equal(m.members.SB1.section, 'CHS508x16');
-  // CHS side beams: half-width is D/2 = 0.254, so the tip is at 2 + 0.254 + 0.4.
-  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.654, 0]);
-  // Position and extension both move the hinge.
-  const q = M.TEMPLATES.plet.build({ yx: '5.5', ye: '0.6' });
-  assert.deepEqual(q.nodes[q.members.YH1.j], [5.5, -2.75, 0]);
-  assert.deepEqual(q.nodes[q.members.SB2.i], [5.5, -2, 0]);
-  assert.throws(() => M.TEMPLATES.plet.build({ ye: '0' }), /extension outside the frame/);
   assert.equal(m.members.EB1.section, 'RHS600x300x20');
   assert.deepEqual(Object.keys(m.members).filter(k => k.startsWith('BHP')), ['BHP1']);
   assert.deepEqual(m.sections['I610x230x20x12'], { shape: 'I', d: 0.61, b: 0.23, tf: 0.02, tw: 0.012 });
+  // CHS side beams: half-width D/2 = 0.254: hinge tip 2 + 0.254 + 0.4, slider at 2 + 0.254 + 0.1.
+  assert.deepEqual(m.nodes[m.members.YH2.j], [4, 2.654, 0]);
+  assert.equal(m.nodes[m.members.PSC3.i][1], 2.354);
+  // Position, extension and slider settings all move things.
+  const q = M.TEMPLATES.plet.build({ yx: '5', ye: '0.6', sl: '1.5', sga: '0.5', sgb: '0.8', sw: '0.3' });
+  assert.deepEqual(q.nodes[q.members.YH1.j], [5, -2.75, 0]);
+  assert.deepEqual([q.nodes[q.members.PSC1.i], q.nodes[q.members.PSC1.j]], [[3, -2.3, 0], [4.5, -2.3, 0]]);
+  assert.deepEqual([q.nodes[q.members.PSC2.i], q.nodes[q.members.PSC2.j]], [[5.8, -2.3, 0], [7.3, -2.3, 0]]);
+  assert.throws(() => M.TEMPLATES.plet.build({ ye: '0' }), /extension outside the frame/);
   assert.throws(() => M.TEMPLATES.plet.build({ yx: '8' }), /yoke hinge must be between/);
+  assert.throws(() => M.TEMPLATES.plet.build({ yx: '2' }), /bulkhead-side slider runs past the bulkhead/);
+  assert.throws(() => M.TEMPLATES.plet.build({ yx: '6' }), /end-side slider runs past the end beam/);
+  assert.throws(() => M.TEMPLATES.plet.build({ sga: '0' }), /gaps to the yoke hinge must be positive/);
   assert.throws(() => M.TEMPLATES.plet.build({ in: '9' }), /reaches the end beam/);
   assert.throws(() => M.TEMPLATES.plet.build({ secYh: { shape: 'L', d: 100, b: 100, t: 10 } }), /not offered/);
   assert.throws(() => M.TEMPLATES.plet.build({ secYh: { shape: 'CHS', D: 300 } }), /missing/);
 });
-
 test('split: at a distance, at the midpoint, into equal parts; labels keep the prefix', () => {
   let m = M.TEMPLATES.plet.build({});
-  let r = M.splitMember(m, 'SB2', 1.5);             // SB2 runs (2,-2) -> (8,-2)
-  assert.equal(r.id2, 'SB5');
-  assert.deepEqual(r.model.nodes[r.node], [3.5, -2, 0]);
-  assert.equal(r.model.members.SB2.j, r.node); assert.equal(r.model.members.SB5.i, r.node);
-  assert.equal(r.model.members.SB5.entity, 'BaseFrame');
-  assert.equal(r.model.members.SB5.section, 'RHS600x300x20');
-  assert.match(M.splitMember(m, 'SB2', 0).error, /between 0 and 6 m/);
-  assert.match(M.splitMember(m, 'SB2', 6).error, /between/);
+  let r = M.splitMember(m, 'SB3', 0.4);             // SB3 runs (3,-2) -> (4,-2)
+  assert.equal(r.id2, 'SB13');
+  assert.deepEqual(r.model.nodes[r.node], [3.4, -2, 0]);
+  assert.equal(r.model.members.SB3.j, r.node); assert.equal(r.model.members.SB13.i, r.node);
+  assert.equal(r.model.members.SB13.entity, 'BaseFrame');
+  assert.equal(r.model.members.SB13.section, 'RHS600x300x20');
+  assert.match(M.splitMember(m, 'SB3', 0).error, /between 0 and 1 m/);
+  assert.match(M.splitMember(m, 'SB3', 1).error, /between/);
   r = M.splitEqual(m, 'EB1', 4);                    // 4 m end beam -> four 1 m parts
   assert.equal(r.nodes.length, 3);
   const ys = r.nodes.map(n => r.model.nodes[n][1]).sort((a, b) => a - b);
@@ -200,7 +213,6 @@ test('split: at a distance, at the midpoint, into equal parts; labels keep the p
   m = M.emptyModel(); m = M.addMember(m, [0, 0, 0], [5, 0, 0], M.DEFAULT_SECTION.id).model;
   assert.equal(M.splitMember(m, 'M1', 2.5).id2, 'M2');
 });
-
 test('assign section: only the members named', () => {
   let m = M.TEMPLATES.plet.build({});
   m = M.withSection(m, M.sectionFromMM('I', { d: 400, b: 180, tf: 11, tw: 8 }));
@@ -211,52 +223,44 @@ test('assign section: only the members named', () => {
 });
 
 test('move node: a yoke hinge root moves its hinge with it; refusals', () => {
-  const m = M.TEMPLATES.plet.build({});            // YH1: N4 (2,-2) -> N10 (2,-2.55)
-  assert.deepEqual(M.freeEnds(m, 'N4'), ['N10']);   // N4 joins SB1, SB2, YH1; only N10 is a free end
-  let r = M.moveNode(m, 'N4', [5, -2, 0], { freeEndsFollow: true });
-  assert.deepEqual(r.moved, ['N4', 'N10']);
-  assert.deepEqual(r.model.nodes.N4, [5, -2, 0]);
-  assert.deepEqual(r.model.nodes.N10, [5, -2.55, 0]);  // same length and direction
-  // Side beam parts follow by label: SB1 now 0 -> 5, SB2 5 -> 8.
-  assert.equal(r.model.members.SB1.j, 'N4'); assert.equal(r.model.members.SB2.i, 'N4');
-  // Without free ends, the tip stays and the hinge goes diagonal.
-  r = M.moveNode(m, 'N4', [5, -2, 0]);
-  assert.deepEqual(r.model.nodes.N10, [2, -2.55, 0]);
-  // Landing on another node is a merge, refused; so is a non-move.
-  assert.match(M.moveNode(m, 'N4', [8, -2, 0]).error, /would land on N5/);
-  assert.match(M.moveNode(m, 'N4', [2, -2, 0]).error, /already there/);
-  assert.match(M.moveNode(m, 'N4', [NaN, 0, 0]).error, /numbers/);
+  const m = M.TEMPLATES.plet.build({});            // YH1: N6 (4,-2) -> N18 (4,-2.55)
+  assert.deepEqual(M.freeEnds(m, 'N6'), ['N18']);   // N6 joins SB3, SB4, YH1; only N18 is a free end
+  let r = M.moveNode(m, 'N6', [4.5, -2, 0], { freeEndsFollow: true });
+  assert.deepEqual(r.moved, ['N6', 'N18']);
+  assert.deepEqual(r.model.nodes.N6, [4.5, -2, 0]);
+  assert.deepEqual(r.model.nodes.N18, [4.5, -2.55, 0]);  // same length and direction
+  assert.equal(r.model.members.SB3.j, 'N6'); assert.equal(r.model.members.SB4.i, 'N6');
+  r = M.moveNode(m, 'N6', [4.5, -2, 0]);
+  assert.deepEqual(r.model.nodes.N18, [4, -2.55, 0]);
+  assert.match(M.moveNode(m, 'N6', [5, -2, 0]).error, /would land on N7/);
+  assert.match(M.moveNode(m, 'N6', [4, -2, 0]).error, /already there/);
+  assert.match(M.moveNode(m, 'N6', [NaN, 0, 0]).error, /numbers/);
   assert.match(M.moveNode(m, 'N99', [0, 0, 0]).error, /no node/);
-  // The bulkhead mid node has two free ends (both pipe tips).
-  assert.deepEqual(M.freeEnds(m, 'N2').sort(), ['N8', 'N9']);
-  // Supports follow the node.
-  const s = M.setSupport(m, ['N4'], M.SUPPORT_PRESETS.pinned);
-  assert.deepEqual(M.moveNode(s, 'N4', [3, -2, 0]).model.supports.N4.fix, ['ux', 'uy', 'uz']);
+  assert.deepEqual(M.freeEnds(m, 'N2').sort(), ['N16', 'N17']);
+  const s = M.setSupport(m, ['N6'], M.SUPPORT_PRESETS.pinned);
+  assert.deepEqual(M.moveNode(s, 'N6', [3.5, -2, 0]).model.supports.N6.fix, ['ux', 'uy', 'uz']);
 });
-
 test('add node and delete it; a lone node survives member deletes', () => {
   let m = M.TEMPLATES.plet.build({});
   let r = M.addNode(m, [4, 0, 1.5]);
-  assert.equal(r.id, 'N12'); m = r.model;
-  assert.match(M.addNode(m, [4, 0, 1.5]).error, /N12 is already at 4, 0, 1.5/);
+  assert.equal(r.id, 'N28'); m = r.model;
+  assert.match(M.addNode(m, [4, 0, 1.5]).error, /N28 is already at 4, 0, 1.5/);
   assert.match(M.addNode(m, [4, NaN, 0]).error, /numbers/);
-  m = M.removeMembers(m, ['EB1']);                   // EB1's ends stay (used by SB2, SB4)
-  assert.ok('N12' in m.nodes && 'N5' in m.nodes);
-  assert.match(M.removeNode(m, 'N4').error, /used by SB1, SB2, YH1/);
-  assert.ok(!('N12' in M.removeNode(m, 'N12').model.nodes));
-  // A member drawn to the lone node uses it, not a duplicate.
+  m = M.removeMembers(m, ['EB1']);                   // EB1's ends stay (used by SB6, SB12)
+  assert.ok('N28' in m.nodes && 'N9' in m.nodes);
+  assert.match(M.removeNode(m, 'N6').error, /used by SB3, SB4, YH1/);
+  assert.ok(!('N28' in M.removeNode(m, 'N28').model.nodes));
   m = M.addMember(m, [4, -2, 0], [4, 0, 1.5], M.DEFAULT_SECTION.id).model;
   assert.equal(Object.keys(m.nodes).filter(n => M.findNode(m, [4, 0, 1.5]) === n).length, 1);
 });
-
 test('sections: usage, update in place (rename follows), delete only when unused', () => {
   let m = M.TEMPLATES.plet.build({});
   const use = M.sectionUsage(m);
-  assert.deepEqual(use, { RHS600x300x20: 7, CHS610x25: 2, CHS324x20: 2 });
+  assert.deepEqual(use, { RHS600x300x20: 15, CHS610x25: 2, CHS324x20: 2, RHS200x200x12: 12 });
   assert.equal(M.autoSectionId('CHS', { D: 0.61, t: 0.025 }), 'CHS610x25');
   m = M.updateSection(m, 'CHS324x20', { id: 'CHS406x16', shape: 'CHS', D: 0.406, t: 0.016 });
   assert.equal(m.members.YH1.section, 'CHS406x16');
-  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS406x16']);   // order kept
+  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS406x16', 'RHS200x200x12']);   // order kept
   m = M.updateSection(m, 'RHS600x300x20', { shape: 'I', d: 0.6, b: 0.3, tf: 0.02, tw: 0.012 });
   assert.equal(m.sections.RHS600x300x20.shape, 'I');           // a kept name may lie; the UI renames size-based names
   assert.throws(() => M.updateSection(m, 'CHS610x25', { id: 'CHS406x16', shape: 'CHS', D: 0.4, t: 0.01 }), /already exists/);
@@ -267,18 +271,17 @@ test('sections: usage, update in place (rename follows), delete only when unused
 });
 
 test('add node relative to a node, with or without a member', () => {
-  let m = M.TEMPLATES.plet.build({});                 // N5 at (8, -2, 0)
-  let r = M.addNodeRelative(m, 'N5', [0, 0, 1.2]);
+  let m = M.TEMPLATES.plet.build({});                 // N9 at (8, -2, 0), N15 at (8, 2, 0)
+  let r = M.addNodeRelative(m, 'N9', [0, 0, 1.2]);
   assert.deepEqual(r.model.nodes[r.id], [8, -2, 1.2]);
-  assert.equal(Object.keys(r.model.members).length, 11);
-  r = M.addNodeRelative(m, 'N5', [0.5, 0, 0], { member: 'CHS324x20' });
+  assert.equal(Object.keys(r.model.members).length, 31);
+  r = M.addNodeRelative(m, 'N9', [0.5, 0, 0], { member: 'CHS324x20' });
   assert.deepEqual(r.model.nodes[r.id], [8.5, -2, 0]);
-  assert.deepEqual(r.model.members[r.member], { i: 'N5', j: r.id, section: 'CHS324x20' });
-  // Onto an existing node: refused as a bare node, joined as a member.
-  assert.match(M.addNodeRelative(m, 'N5', [0, 4, 0]).error, /N7 is already at/);
-  r = M.addNodeRelative(m, 'N1', [8, 4, 0], { member: 'RHS600x300x20' });   // N1 -> N7 diagonal
-  assert.equal(r.id, 'N7');
-  assert.match(M.addNodeRelative(m, 'N5', [0, 0, 0]).error, /zero/);
-  assert.match(M.addNodeRelative(m, 'N5', [0, 4, 0], { member: 'RHS600x300x20' }).error, /already exists/);  // EB1
+  assert.deepEqual(r.model.members[r.member], { i: 'N9', j: r.id, section: 'CHS324x20' });
+  assert.match(M.addNodeRelative(m, 'N9', [0, 4, 0]).error, /N15 is already at/);
+  r = M.addNodeRelative(m, 'N1', [8, 4, 0], { member: 'RHS600x300x20' });   // N1 -> N15 diagonal
+  assert.equal(r.id, 'N15');
+  assert.match(M.addNodeRelative(m, 'N9', [0, 0, 0]).error, /zero/);
+  assert.match(M.addNodeRelative(m, 'N9', [0, 4, 0], { member: 'RHS600x300x20' }).error, /already exists/);  // EB1
   assert.match(M.addNodeRelative(m, 'N99', [1, 0, 0]).error, /no node/);
 });

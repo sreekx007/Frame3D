@@ -707,7 +707,7 @@ Generate replaces the current model; Undo brings it back.
 | Rectangle / grillage | X spacing, Y spacing, level | Beams both ways on one level, no supports |
 | Portal frame (2D) | Bay spacing X, storey heights | Columns and beams in the plane Y = 0, base fixed |
 | Space frame | Bay spacing X and Y, storey heights | Columns and beams both ways on every level above the base, base fixed |
-| PLET base frame | Frame L × W, level; bulkhead pipe outboard and inboard lengths; yoke hinge position along the frame and extension outside it; a profile (RHS, I or CHS, mm) for each of side beams, end beam, bulkhead beam, bulkhead pipe, yoke hinge | 8.6.1 |
+| PLET base frame | Frame L × W, level; bulkhead pipe outboard and inboard lengths; yoke hinge position along the frame and extension outside it; slider beam length, width out, and gap to the hinge on each side; a profile (RHS, I or CHS, mm) for each of side beams, end beam, bulkhead beam, bulkhead pipe, yoke hinge, slider beams | 8.6.1 |
 | ILT | — | Placeholder until the definition arrives (D16) |
 
 **Split and Assign section.** Split: tap a member to split it at its
@@ -796,17 +796,31 @@ from −X; Z up. Origin: where the bulkhead pipe crosses the bulkhead beam.
 |---|---|---|---|
 | Bulkhead beam | BHB1, BHB2 | X = 0, Y −W/2 → 0 → W/2, split at the pipe | Bulkhead |
 | Bulkhead pipe | BHP1, BHP2 | Y = 0, X −out → 0 → in, through the bulkhead beam's mid node; a zero length side is left out | BulkheadPipe |
-| Side beams | SB1–SB4 | Y = ∓W/2, X 0 → L, split at the yoke hinge | BaseFrame |
+| Side beams | SB1–SB12 | Y = ∓W/2, X 0 → L, split at every slider end and at the yoke hinge (stations 0, xa₀, xa₁, yx, xb₀, xb₁, L), SB1–SB6 on −Y | BaseFrame |
 | End beam | EB1 | X = L | BaseFrame |
+| Slider beams | PSC1–PSC4 | One on each side of each yoke hinge: A from yx − sga − sl to yx − sga, B from yx + sgb to yx + sgb + sl; centreline sw/2 outside the side beam's outer face. PSC1, PSC2 on −Y; PSC3, PSC4 on +Y | SlideConnector |
+| Slider links | PSL1–PSL8 | From the side beam node to the slider at each slider end | SlideConnector |
 | Yoke hinges | YH1, YH2 | At X = yx on each side beam, outward in ∓Y from the side beam centreline to `ye` beyond its outer face (default 0.4 m), i.e. length = side beam plan half-width + ye | YokeHinge |
 
-Checks: L, W > 0; 0 < yx < L; ye > 0; out, in ≥ 0; in < L; each profile
+Slider beams are the beam model of the SSKM foundation tool's PSC
+(`SSKM-Tools/foundation-loads/layout.js`: slide connector on the piping
+module, a box welded to the module side, 0.2 m out, 0.2 m high, 2 m long,
+two per side), here one each side of the yoke hinge, four in all. This is
+the default way of modelling the slider beams of the piping module. The
+mudmat-side MSC, the PS and PB pads and the module positions are not
+modelled here. Defaults: sl 2 m, sga = sgb 1 m, sw 0.2 m, RHS 200 × 200 × 12;
+with them the hinge default moves to yx = 4 m so both sliders fit on the
+8 m frame.
+
+Checks: L, W > 0; 0 < yx < L; ye > 0; sl, sw, sga, sgb > 0; the
+bulkhead-side slider starts after X = 0 and the end-side slider ends
+before X = L; out, in ≥ 0; in < L; each profile
 one of RHS, I, CHS with all its dimensions. No supports are made: how the
 frame is held (mudmat bearing, slide connectors, yoke) is the user's
 choice. Default sizes are placeholders, not a design. The grid is set to
 the template's lines so further members can be drawn on them.
 
-Not yet modelled from the SSKM PLET tree: bearing surfaces, slider hooks,
+Not yet modelled from the SSKM PLET tree: bearing surfaces,
 top frame, padeyes, mudmat, yoke arms beyond the hinge.
 
 **Not in E1.** Box select (E2), springs and prescribed displacements (E2), copy/repeat, mirror,
@@ -838,6 +852,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| E8 | `viewer/` | PLET: four slider beams (PSC), one each side of each yoke hinge, linked to split side beams | Node tests (31 members, 27 nodes, slider and link geometry by hand, every link on a side beam node, parameters move them, sliders past either end refused); parity of a split, reassigned and moved PLET — **DONE 28 Dec 2026** |
 | E7 | `viewer/` | Add node (at a point, or relative to a node with optional member); section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |
 | E6 | `viewer/` | Move node tool with free ends following; Undo/Redo in the panel's top bar | Node tests (hinge root moves its tip; tip stays when unticked; merge, no-op and bad input refused; supports follow); parity after a move; driven at desktop and phone size — **DONE 28 Dec 2026** |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |

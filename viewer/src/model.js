@@ -387,13 +387,18 @@ export const TEMPLATES = {
     fields: [
       ['L', 'Frame length X (m)', '8'], ['W', 'Frame width Y (m)', '4'], ['z', 'Level Z (m)', '0'],
       ['out', 'Bulkhead pipe outboard (m)', '1'], ['in', 'Bulkhead pipe inboard (m)', '1.5'],
-      ['yx', 'Yoke hinge position along frame, from bulkhead (m)', '2'],
+      ['yx', 'Yoke hinge position along frame, from bulkhead (m)', '4'],
       ['ye', 'Yoke hinge extension outside frame (m)', '0.4'],
+      ['sl', 'Slider beam length (m)', '2'],
+      ['sga', 'Slider gap to yoke hinge, bulkhead side (m)', '1'],
+      ['sgb', 'Slider gap to yoke hinge, end side (m)', '1'],
+      ['sw', 'Slider beam width out from side beam (m)', '0.2'],
       ['secSide', 'Side beams', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
       ['secEnd', 'End beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
       ['secBhb', 'Bulkhead beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
       ['secBhp', 'Bulkhead pipe', { section: { shape: 'CHS', D: 610, t: 25 }, shapes: FRAME_SHAPES }],
       ['secYh', 'Yoke hinge', { section: { shape: 'CHS', D: 324, t: 20 }, shapes: FRAME_SHAPES }],
+      ['secPsc', 'Slider beams', { section: { shape: 'RHS', d: 200, b: 200, t: 12 }, shapes: FRAME_SHAPES }],
     ],
     build: buildPletBaseFrame,
   },
@@ -420,6 +425,14 @@ export function sectionFromMM(shape, mm) {
 //   Side beams     SB1-SB4      Y = -/+W/2, split at yx     entity BaseFrame
 //   End beam       EB1          X = L                       entity BaseFrame
 //   Yoke hinges    YH1, YH2     at X = yx, outward in Y     entity YokeHinge
+//   Slider beams   PSC1-PSC4    one each side of each hinge entity SlideConnector
+//   Slider links   PSL1-PSL8    slider ends to side beam    entity SlideConnector
+//
+// Slider beams follow the SSKM foundation tool's PSC (slide connector on
+// the piping module: a box welded to the module side, 0.2 m out, two per
+// side): a beam along X, its centreline sw/2 outside the side beam's outer
+// face, joined to the side beam by a link at each end. The side beams are
+// split at every slider end and at the hinge.
 //
 // The entity names are the SSKM classes (BaseFrame has parts Bulkhead and
 // YokeHinge; BulkheadPipe is the connector piece built into the bulkhead).
@@ -438,6 +451,14 @@ function buildPletBaseFrame(p) {
   if (!(ye > 0)) throw new Error('yoke hinge extension outside the frame must be positive');
   if (out < 0 || inn < 0) throw new Error('bulkhead pipe lengths cannot be negative');
   if (inn >= L) throw new Error('bulkhead pipe inboard length reaches the end beam');
+  const sl = n('sl', 'Slider beam length'), sga = n('sga', 'Slider gap, bulkhead side');
+  const sgb = n('sgb', 'Slider gap, end side'), sw = n('sw', 'Slider beam width out');
+  if (!(sl > 0 && sw > 0)) throw new Error('slider beam length and width must be positive');
+  if (!(sga > 0 && sgb > 0)) throw new Error('slider gaps to the yoke hinge must be positive');
+  // Slider ends along X: A on the bulkhead side of the hinge, B on the end side.
+  const xa = [yx - sga - sl, yx - sga], xb = [yx + sgb, yx + sgb + sl];
+  if (!(xa[0] > 0)) throw new Error(`the bulkhead-side slider runs past the bulkhead (starts at x = ${fmt(xa[0])} m); move the hinge or shorten the slider or gap`);
+  if (!(xb[1] < L)) throw new Error(`the end-side slider runs past the end beam (ends at x = ${fmt(xb[1])} m); move the hinge or shorten the slider or gap`);
 
   const sec = k => {
     const f = TEMPLATES.plet.fields.find(x => x[0] === k)[2];
@@ -447,7 +468,8 @@ function buildPletBaseFrame(p) {
     if (!f.shapes.includes(shape)) throw new Error(`${shape} is not offered for this member`);
     return sectionFromMM(shape, mm);
   };
-  const S = { side: sec('secSide'), end: sec('secEnd'), bhb: sec('secBhb'), bhp: sec('secBhp'), yh: sec('secYh') };
+  const S = { side: sec('secSide'), end: sec('secEnd'), bhb: sec('secBhb'), bhp: sec('secBhp'), yh: sec('secYh'),
+              psc: sec('secPsc') };
 
   // The yoke hinge is measured from the side beam's OUTER face: its member
   // runs from the side beam centreline (where it joins the frame) to
@@ -456,7 +478,7 @@ function buildPletBaseFrame(p) {
   // larger |y| of its outline -- b/2 for RHS and I, D/2 for CHS.
   const { shape: sShape, id: _sid, ...sDims } = S.side;
   const [ylo, yhi] = bounds(fromParams(sShape, sDims));
-  const yh = Math.max(-ylo, yhi) + ye;
+  const hw = Math.max(-ylo, yhi), yh = hw + ye;
 
   let m = emptyModel(p.title ?? 'PLET base frame', S.side);
   for (const s of Object.values(S)) m = withSection(m, s);
@@ -469,11 +491,14 @@ function buildPletBaseFrame(p) {
   // Bulkhead beam, from -Y to +Y through the pipe crossing.
   add([0, -w, z], [0, 0, z], S.bhb, 'BHB', 'Bulkhead');
   add([0, 0, z], [0, w, z], S.bhb, 'BHB', 'Bulkhead');
-  // Side beams, bulkhead end to end beam, split at the yoke hinge.
-  add([0, -w, z], [yx, -w, z], S.side, 'SB', 'BaseFrame');
-  add([yx, -w, z], [L, -w, z], S.side, 'SB', 'BaseFrame');
-  add([0, w, z], [yx, w, z], S.side, 'SB', 'BaseFrame');
-  add([yx, w, z], [L, w, z], S.side, 'SB', 'BaseFrame');
+  // Side beams, bulkhead end to end beam, split at the slider ends and the
+  // hinge: SB1-SB6 on -Y, SB7-SB12 on +Y.
+  const stations = [0, xa[0], xa[1], yx, xb[0], xb[1], L];
+  for (const sy of [-1, 1]) {
+    for (let k = 0; k + 1 < stations.length; k++) {
+      add([stations[k], sy * w, z], [stations[k + 1], sy * w, z], S.side, 'SB', 'BaseFrame');
+    }
+  }
   add([L, -w, z], [L, w, z], S.end, 'EB', 'BaseFrame');
   // Bulkhead pipe, outboard (pipeline side) to inboard, through the bulkhead.
   if (out > 0) add([-out, 0, z], [0, 0, z], S.bhp, 'BHP', 'BulkheadPipe');
@@ -481,8 +506,19 @@ function buildPletBaseFrame(p) {
   // Yoke hinges, outward from each side beam.
   add([yx, -w, z], [yx, -w - yh, z], S.yh, 'YH', 'YokeHinge');
   add([yx, w, z], [yx, w + yh, z], S.yh, 'YH', 'YokeHinge');
+  // Slider beams, one each side of each hinge, with a link at each end.
+  const yo = hw + sw / 2;
+  for (const sy of [-1, 1]) {
+    for (const [x0, x1] of [xa, xb]) add([x0, sy * (w + yo), z], [x1, sy * (w + yo), z], S.psc, 'PSC', 'SlideConnector');
+  }
+  for (const sy of [-1, 1]) {
+    for (const [x0, x1] of [xa, xb]) for (const x of [x0, x1]) {
+      add([x, sy * w, z], [x, sy * (w + yo), z], S.psc, 'PSL', 'SlideConnector');
+    }
+  }
 
-  return setGrid(m, { x: [-out, 0, inn, yx, L], y: [-w - yh, -w, 0, w, w + yh], z: [z] });
+  const yo2 = w + hw + sw / 2;
+  return setGrid(m, { x: [-out, 0, inn, ...stations], y: [-w - yh, -yo2, -w, 0, w, yo2, w + yh], z: [z] });
 }
 
 // The name a section gets when the user gives none: shape + mm dims.
