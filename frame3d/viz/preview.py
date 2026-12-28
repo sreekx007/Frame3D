@@ -35,8 +35,11 @@ from frame3d.section.outline import from_params
 BUNDLE_VERSION = 1
 KIND = 'geometry-preview'
 
-TOP_LEVEL = {'frame3d', 'units', 'title', 'materials', 'sections', 'nodes',
-             'members', 'supports', 'load_cases', 'combinations', 'output'}
+# `grid` is the web editor's grid (spec 8.6): kept in the file so a model
+# reopens on its grid, ignored by everything else.
+TOP_LEVEL = {'frame3d', 'units', 'title', 'grid', 'materials', 'sections',
+             'nodes', 'members', 'supports', 'load_cases', 'combinations',
+             'output'}
 MEMBER_KEYS = {'i', 'j', 'section', 'material', 'ref', 'roll_deg',
                'release_i', 'release_j', 'offset_i', 'offset_j'}
 SUPPORT_KEYS = {'fix', 'spring', 'prescribed'}

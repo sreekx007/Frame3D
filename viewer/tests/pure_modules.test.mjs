@@ -4,9 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-test('bundle, geom and field import under Node', async () => {
+test('every pure module imports under Node', async () => {
   const bundle = await import('../src/bundle.js');
-  await import('../src/geom.js');
-  await import('../src/field.js');
+  for (const m of ['outline', 'axes', 'geom', 'field', 'model']) await import(`../src/${m}.js`);
   assert.equal(bundle.BUNDLE_VERSION, 1);
 });

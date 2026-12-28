@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """check_viewer.py -- enforce the web viewer's module rule (spec 8.3).
 
-    bundle -> geom -> field -> scene -> ui
+    outline -> axes -> bundle -> geom -> field -> model -> scene -> ui
+            -> editor
 
   1. order: a module may import only itself or modules to its left;
-  2. purity: bundle, geom and field may not import three.js at all, so they
-     run under `node --test` and V14 can compare them with Python.
+  2. purity: outline, axes, bundle, geom, field and model may not import
+     three.js at all, so they run under `node --test` and can be compared
+     with Python (V14; frame3d/tests/test_editor_parity.py).
 
 The JavaScript counterpart of tools/check_layers.py, and static in the same
 way: it reads import statements with a regular expression and never runs
@@ -23,9 +25,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / 'viewer' / 'src'
 
-ORDER = ('bundle', 'geom', 'field', 'scene', 'ui')
+ORDER = ('outline', 'axes', 'bundle', 'geom', 'field', 'model', 'scene',
+         'ui', 'editor')
 INDEX = {m: i for i, m in enumerate(ORDER)}
-PURE = {'bundle', 'geom', 'field'}
+PURE = {'outline', 'axes', 'bundle', 'geom', 'field', 'model'}
 
 # `import x from '...'`, `import '...'`, `export ... from '...'`, and
 # dynamic `import('...')`. Comments are stripped first so a commented-out

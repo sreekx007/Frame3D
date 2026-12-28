@@ -73,6 +73,8 @@ first implements each one starts.
 | D12 | Section stress by superposing six precomputed unit-resultant fields | proposed | One section FE solve per section, not per station per case (section 8.2) |
 | D13 | Results as `.npz` arrays + `.json` manifest | proposed | No new dependency (h5py); diffable manifest |
 | D14 | Hosting both ways: GitHub Pages from `sreekx007/Frame3D` for the viewer and any results cleared for public view; claude.ai artifact for private results | agreed 22 Dec 2026 | The repository is public, so Pages is free but **everything on it is public**; an artifact is private by default |
+| D16 | Model input through a **web editor** in the viewer page (8.6): grid lines and levels with tap-to-add members on a working plane (C), parametric templates (B), free drawing for extras (A). Templates for **PLET and ILT** structures to be added from definitions the user will supply | agreed 28 Dec 2026 | Typing coordinates for every node does not scale; a grid plus templates makes most nodes without typing, and drawing on grid points keeps the rest exact |
+| D17 | The editor saves by **Copy YAML / Download YAML** of the 4.5 model file; a browser-local draft guards against a reload; storage in the artifact later | agreed 28 Dec 2026 | The YAML file is the one source of truth the solver reads; a draft in one browser is a convenience, never the saved copy |
 | D15 | The viewer reads a **viewer bundle** (section 8.5), not the `.npz` results, and does the extrusion and the D12 stress superposition itself, in JavaScript | proposed | A bundle of per-vertex stresses for every case would be tens of MB, too large for a phone; frames, section loops, unit fields and station resultants are a few MB. The cost is that two pieces of arithmetic exist in two languages, which V14 pins against each other |
 
 ---
@@ -658,6 +660,79 @@ mesh nodes each, and 10 cases: station data about 4 MB, section data under
 1 MB. That fits the 16 MB artifact limit with room for about 30 cases. The
 writer reports the size and refuses to write an artifact bundle over 16 MB.
 
+### 8.6 Model editor (D16, D17)
+
+An **Edit** mode in the viewer page. It writes the model file of 4.5 and
+shows the model through the same scene that shows files, so what the
+editor shows is what the file will show.
+
+**Modules.** `viewer/src/model.js` holds the editor model and every
+operation on it, as pure functions returning a new model (no three.js, no
+DOM; tested under Node). `viewer/src/editor.js` turns taps and form fields
+into those calls, keeps the history and redraws. `outline.js` and `axes.js`
+are ports of `frame3d/section/outline.py` and `frame3d/model/axes.py`, so
+the editor can build the 8.5 bundle in the browser.
+
+**Editor model.** The 4.5 model plus `grid: {x, y, z}` (metres): grid line
+positions in X and Y, levels in Z. The grid is written to the YAML so a
+model reopens on its grid; the analysis ignores it. Coordinates are rounded
+to 1e-9 m on entry, so grid sums such as 0.1 + 0.2 make one node, not two.
+
+**Working plane.** Plan at a level Z, Front on a grid line Y, Side on a
+grid line X. Its grid points are drawn as dots, its grid lines as thin
+lines. Editing happens in single views; the four-pane view is read-only.
+
+| Tool | Action |
+|---|---|
+| Add member | Tap a grid point, then another: one member. The end starts the next member (chain); tap the start point or empty space to stop. Snap radius 28 px |
+| Delete | Tap a member. Nodes no member uses any more go with it, with their supports |
+| Support | Fixed (6 DOF), Pinned (ux uy uz), Roller (uz), Free (remove); tap nodes, or apply to all nodes on the lowest level |
+| Columns at all grid points | A column between each pair of consecutive levels at every plan grid point |
+| Beams on this level | Beams between consecutive grid lines on the working level, both directions |
+
+Nodes are found by coordinate (1e-6 m) or made; a zero-length member or a
+duplicate of an existing member, either direction, is refused with a
+message. Labels N1, N2, ... and M1, M2, ... take the next free number;
+**Renumber** reorders nodes by Z, Y, X and members by their lower then
+upper node, on request only.
+
+**Spacing fields** accept `6, 6, 4` and repeats `3@6, 4`, from a start
+coordinate.
+
+**Templates.** Each builds a complete model with the chosen section.
+Generate replaces the current model; Undo brings it back.
+
+| Template | Inputs | Builds |
+|---|---|---|
+| Rectangle / grillage | X spacing, Y spacing, level | Beams both ways on one level, no supports |
+| Portal frame (2D) | Bay spacing X, storey heights | Columns and beams in the plane Y = 0, base fixed |
+| Space frame | Bay spacing X and Y, storey heights | Columns and beams both ways on every level above the base, base fixed |
+| PLET, ILT | — | Placeholders until the definitions arrive (D16) |
+
+**Sections.** RHS, SHS, CHS, I, C, L from the 5.x library, dimensions in
+mm, stored in m. New members use the selected section.
+
+**History.** Undo and redo over whole models, 200 deep. A draft of the
+current model is kept in the browser's local storage and restored on
+re-entry; it is not the saved copy (D17).
+
+**Output.** The YAML pane always shows the current model file. Copy YAML
+uses the clipboard and falls back to selecting the text; Download YAML
+saves `<title>.yaml` where the browser allows downloads (the artifact
+sandbox does not).
+
+**Pinned by tests.** `viewer/tests/editor.test.mjs` (spacing, add,
+delete, templates with hand-counted members, renumber, YAML, history, and
+the 8 × 4 example drawn member by member equal to the committed Python
+bundle); `frame3d/tests/test_editor_parity.py` (for every template and
+section shape, the JavaScript YAML read by PyYAML and built by
+`frame3d.viz.preview` gives the bundle the JavaScript built, to 1e-12).
+
+**Not in E1.** Box select and section reassignment of existing members
+(E2), springs and prescribed displacements (E2), copy/repeat, mirror,
+subdivide, auto-split at crossing nodes (E3), text commands and table
+paste (E4), member roll and reference vectors.
+
 ---
 
 ## 9. Task cards
@@ -677,6 +752,11 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | F6 | post | End forces, stations, deflected shape, unit-field stress, equilibrium check | V9, V10 |
 | F7 | viz, `viewer/` | Bundle writer; viewer `bundle`, `geom`, `field`; 3D view; section panel | V13, V14 |
 | F8 | `viewer/`, viz | Orthographic four-pane layout, shared pan and zoom, slab filter, touch handling; matplotlib sheets | V13 |
+| E1 | `viewer/` | Editor: grid and levels, working plane, tap-to-add, fills, supports, sections, templates, labels, undo, YAML out (8.6) | Node and parity tests; driven in headless Chromium at desktop and phone size — **DONE 28 Dec 2026** |
+| E2 | `viewer/` | Box select; section reassignment; custom DOF supports, springs, prescribed displacements | — |
+| E3 | `viewer/` | Copy/repeat, mirror, subdivide, auto-split at crossing nodes | — |
+| E4 | `viewer/` | Text commands, table paste | — |
+| E5 | `viewer/` | PLET and ILT templates from the user's definitions | — |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |
 | F10 | — | Validation report | V11, V12 recorded |

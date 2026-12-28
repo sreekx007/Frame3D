@@ -8,6 +8,10 @@
 //   node tools/smoke_viewer.mjs [screenshot.png] [query] [WxH]
 //   e.g. ... shot.png 'bundle=examples/x.json' 390x844
 //
+// SMOKE_STEPS='<json>' runs a list of steps after load, for driving the
+// editor: {"click": sel} {"fill": [sel, value]} {"select": [sel, value]}
+// {"tap": [x, y]} {"tapPoint": [X, Y, Z]} {"shot": path} {"text": sel} (prints that element's text).
+//
 // THREE_LOCAL=<dir> serves the pinned CDN URLs from a local copy of the
 // same three.js npm package (`npm pack three@0.187.0`, extracted; <dir> is
 // its `package/` folder). For containers whose network allows the npm
@@ -77,6 +81,20 @@ try {
     for (const layer of process.env.SMOKE_CHECK.split(',')) await page.check(`[data-layer="${layer}"]`);
     await page.waitForTimeout(200);
   }
+  for (const st of JSON.parse(process.env.SMOKE_STEPS ?? '[]')) {
+    if (st.click) await page.click(st.click);
+    if (st.fill) await page.fill(st.fill[0], st.fill[1]);
+    if (st.select) await page.selectOption(st.select[0], st.select[1]);
+    if (st.tap) await page.mouse.click(st.tap[0], st.tap[1]);
+    if (st.tapPoint) {                     // a model point, via the editor
+      const [x, y] = await page.evaluate(p => window.__frame3dEditor.clientOf(p), st.tapPoint);
+      await page.mouse.click(x, y);
+    }
+    if (st.shot) await page.screenshot({ path: st.shot });
+    if (st.text) console.log(`  ${st.text}: ${(await page.textContent(st.text))?.trim()}`);
+    await page.waitForTimeout(250);
+  }
+  if (errors.length) ok = false;
   if (process.env.SMOKE_TAP) {
     const [x, y] = process.env.SMOKE_TAP.split(',').map(Number);
     await page.mouse.click(x, y);

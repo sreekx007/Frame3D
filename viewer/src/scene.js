@@ -57,6 +57,12 @@ export function createScene(canvas, labelHost) {
   };
   Object.values(groups).forEach(g => scene.add(g));
 
+  // Owned by the editor (editor.js): grid lines, grid points, the pending
+  // first point of a member. load() never clears it.
+  const overlay = new THREE.Group();
+  overlay.renderOrder = 20;
+  scene.add(overlay);
+
   const state = { view: 'iso', bounds: null };
   const size = new THREE.Vector2();
 
@@ -84,9 +90,14 @@ export function createScene(canvas, labelHost) {
     return o;
   }
 
-  function load(bundle) {
+  // opts.keepCamera: rebuild the model without moving the view (the editor
+  // reloads after every change; a view that jumped on each tap would be
+  // unusable). opts.extraPoints: more points the bounds must include, such
+  // as the editor's grid, so an empty model still frames its grid.
+  function load(bundle, opts = {}) {
     clear();
-    const b = state.bounds = modelBounds(bundle);
+    const b = state.bounds = withPoints(bundle.nodes.size ? modelBounds(bundle) : null,
+                                        opts.extraPoints ?? [], modelBounds(bundle).pad);
     const span = Math.max(...b.hi.map((h, i) => h - b.lo[i]));
 
     const steel = new THREE.MeshStandardMaterial({
@@ -165,7 +176,18 @@ export function createScene(canvas, labelHost) {
       obj.position.copy(p).add(new THREE.Vector3(0, 0, -b.pad - 0.5 * sz));
       groups.supports.add(obj);
     }
-    fit();
+    if (!opts.keepCamera) fit();
+  }
+
+  function withPoints(b, pts, pad) {
+    if (!pts.length) return b ?? { lo: [-1, -1, -1], hi: [1, 1, 1], pad };
+    const lo = b ? [...b.lo] : [Infinity, Infinity, Infinity];
+    const hi = b ? [...b.hi] : [-Infinity, -Infinity, -Infinity];
+    const r = Math.max(pad, 0.25);
+    for (const p of pts) for (let c = 0; c < 3; c++) {
+      lo[c] = Math.min(lo[c], p[c] - r); hi[c] = Math.max(hi[c], p[c] + r);
+    }
+    return { lo, hi, pad };
   }
 
   const centre = () => {
@@ -272,7 +294,7 @@ export function createScene(canvas, labelHost) {
   const pickables = () => groups.solid.children;
 
   return {
-    renderer, scene, persp, ortho, state, pickables,
+    renderer, scene, persp, ortho, state, pickables, overlay,
     load, resize, render, fit, setView, show, cameraFor, applyTheme,
     version: THREE.REVISION,
   };

@@ -22,6 +22,7 @@ export function createUI(view, els) {
   let controls = null;
   let bundle = null;
   let pending = false;
+  let picking = true;          // off while the editor owns taps
 
   function requestRender() {
     if (pending) return;
@@ -85,7 +86,7 @@ export function createUI(view, els) {
   els.canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   els.canvas.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-    if (view.state.view === 'quad' || !bundle) return;
+    if (!picking || view.state.view === 'quad' || !bundle) return;
     const r = els.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
                                   -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -114,18 +115,21 @@ export function createUI(view, els) {
   }
 
   // --- loading ------------------------------------------------------------
-  function load(b) {
+  // opts as scene.load: keepCamera, extraPoints.
+  function load(b, opts = {}) {
     bundle = b;
     els.info.hidden = true;
-    view.load(b);
-    attachControls();
+    view.load(b, opts);
+    if (!opts.keepCamera) attachControls();
     requestRender();
   }
+
+  function setPicking(on) { picking = on; if (!on) els.info.hidden = true; }
 
   // The canvas is sized by CSS (#stage); follow it, whatever resized it.
   new ResizeObserver(() => { view.resize(); attachControls(); requestRender(); }).observe(els.canvas);
   window.matchMedia?.('(prefers-color-scheme: dark)')
     .addEventListener?.('change', () => { view.applyTheme(); requestRender(); });
 
-  return { load, setView, requestRender };
+  return { load, setView, requestRender, setPicking, get controls() { return controls; } };
 }

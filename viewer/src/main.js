@@ -10,6 +10,7 @@
 import { parseBundle, BundleError } from './bundle.js';
 import { createScene } from './scene.js';
 import { createUI } from './ui.js';
+import { createEditor } from './editor.js';
 
 const $ = id => document.getElementById(id);
 const status = $('status');
@@ -34,6 +35,28 @@ new ResizeObserver(() => {
 }).observe(bar);
 view.resize();
 
+// The raw bundle last loaded from a file, for the editor to start from.
+let currentRaw = null;
+
+const ids = ['msg', 'planeAt', 'section', 'support', 'tpl', 'tplFields', 'tplGo', 'tplNote',
+  'gx', 'gy', 'gz', 'gx0', 'gy0', 'gz0', 'gridGo', 'fillCols', 'fillBeams', 'supBase',
+  'secShape', 'secDims', 'secId', 'secAdd', 'title', 'undo', 'redo', 'renumber', 'clear',
+  'copy', 'download', 'yaml', 'counts'];
+const editor = createEditor(view, ui, {
+  canvas: $('view'),
+  toggle: $('editToggle'),
+  planeViews: [...document.querySelectorAll('[data-plane]')],
+  tools: [...document.querySelectorAll('[data-tool]')],
+  ...Object.fromEntries(ids.map(id => [id, $(`ed-${id}`)])),
+  // Keep the page title and status line on the model being edited.
+  onModel: b => {
+    $('title').textContent = b.model.title;
+    say(`${b.members.length} members · ${b.nodes.size} nodes · ${b.sections.length} sections · editing`);
+  },
+}, () => currentRaw);
+// Read by tools/smoke_viewer.mjs to tap model points in a headless browser.
+window.__frame3dEditor = editor;
+
 function say(text, isError = false) {
   status.textContent = text;
   status.classList.toggle('error', isError);
@@ -44,7 +67,9 @@ async function loadBundle(path) {
   try {
     const res = await fetch(path);
     if (!res.ok) throw new BundleError(`${path}: HTTP ${res.status}`);
-    const b = parseBundle(await res.json());
+    const raw = await res.json();
+    const b = parseBundle(raw);
+    currentRaw = raw;
     ui.load(b);
     $('title').textContent = b.model.title || path;
     say(`${b.members.length} members · ${b.nodes.size} nodes · ${b.sections.length} sections · ` +

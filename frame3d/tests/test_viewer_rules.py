@@ -47,6 +47,8 @@ def test_viewer_checker_passes_clean():
      'must stay pure'),
     ('bundle', "const T = await import('three');",          'must stay pure'),
     ('geom',   "import { createScene } from './scene.js';", 'is an OUTER module'),
+    ('model',  "import * as THREE from 'three';",          'must stay pure'),
+    ('ui',     "import { createEditor } from './editor.js';", 'is an OUTER module'),
     ('scene',  "export { x } from './ui.js';",              'is an OUTER module'),
 ])
 def test_viewer_checker_catches_violation(module, line, expect):
@@ -59,6 +61,8 @@ def test_viewer_checker_catches_violation(module, line, expect):
     ('scene', "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';"),
     ('field', "import { BUNDLE_VERSION } from './bundle.js';"),
     ('ui',    "import { createScene } from './scene.js';"),
+    ('editor', "import * as M from './model.js';"),
+    ('model', "import { localAxes } from './axes.js';"),
     ('geom',  "// import * as THREE from 'three';   (a comment, not an import)"),
 ])
 def test_viewer_checker_allows_legal_import(module, line):

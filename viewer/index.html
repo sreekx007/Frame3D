@@ -88,11 +88,47 @@
             font-size: 12px; pointer-events: none; }
   #status.error { color: var(--error); }
 
+  /* ---- Edit mode (spec 8.6) -------------------------------------------
+     Desktop: a panel on the right, drawing area beside it.
+     Phone:   a panel across the bottom half, drawing area above it.     */
+  #editor { position: fixed; right: 0; bottom: 0; top: var(--bar, 0px); width: 340px;
+            overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line-ui);
+            padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); display: none; }
+  body.editing #editor { display: block; }
+  body.editing #stage { right: 340px; }
+  body.editing #status { right: 352px; }
+  #editor details { border-bottom: 1px solid var(--line-ui); padding: 6px 0; }
+  #editor summary { font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 32px; }
+  #editor .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  #editor .row[hidden] { display: none; }
+  #editor .field { display: grid; gap: 2px; margin: 6px 0; }
+  #editor .field span { color: var(--muted); font-size: 12px; }
+  #editor .field.small { display: inline-grid; width: calc(50% - 4px); }
+  #editor .pair { display: grid; grid-template-columns: 1fr 72px; gap: 6px; }
+  #editor input, #editor textarea { font: inherit; font-size: 16px; color: var(--fg);
+            background: var(--panel); border: 1px solid var(--line-ui); border-radius: 6px;
+            padding: 6px 8px; min-height: 36px; width: 100%; }
+  #editor select { width: 100%; font-size: 16px; }
+  #editor .row select { width: auto; flex: 1 1 120px; }
+  #editor textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; height: 160px; }
+  #editor .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  #ed-msg { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 4px; padding: 8px 12px;
+            background: var(--panel); border-bottom: 1px solid var(--line-ui); min-height: 36px; }
+  #ed-msg[data-kind="warn"] { color: var(--error); }
+  #editToggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+
   /* Phone: the four-pane layout is too small to read (spec 8.3). */
   @media (max-width: 700px) {
     [data-view="quad"] { display: none; }
     label.tog { padding: 4px 2px; }
     button { padding: 6px 8px; }
+    #editor { top: auto; left: 0; width: auto; height: 48%; border-left: 0;
+              border-top: 1px solid var(--line-ui); }
+    body.editing #stage { right: 0; bottom: 48%; }
+    body.editing #status { display: none; }
+    /* The Show toggles take room the editor needs; Labels stay on. */
+    body.editing header .group[aria-label="Show"] { display: none; }
   }
 </style>
 </head>
@@ -116,6 +152,7 @@
     <button data-view="side">Side</button>
     <button data-view="quad">4 views</button>
     <button id="fit" title="Fit model to view">Fit</button>
+    <button id="editToggle" aria-pressed="false" title="Define nodes, members and supports">Edit</button>
   </div>
   <div class="group" role="group" aria-label="Show">
     <label class="tog"><input type="checkbox" data-layer="solid" checked> Solid</label>
@@ -126,6 +163,101 @@
     <label class="tog"><input type="checkbox" data-layer="supports" checked> Supports</label>
   </div>
 </header>
+
+<aside id="editor" aria-label="Model editor">
+  <div id="ed-msg" role="status">Edit mode.</div>
+  <div class="note" id="ed-counts"></div>
+
+  <details open>
+    <summary>Draw</summary>
+    <div class="row" role="group" aria-label="Working plane">
+      <button data-plane="plan">Plan</button>
+      <button data-plane="front">Front</button>
+      <button data-plane="side">Side</button>
+      <select id="ed-planeAt" aria-label="Plane position"></select>
+    </div>
+    <div class="row" role="group" aria-label="Tool">
+      <button data-tool="add">Add member</button>
+      <button data-tool="delete">Delete</button>
+      <button data-tool="support">Support</button>
+    </div>
+    <div class="row" hidden>
+      <select id="ed-support" aria-label="Support type">
+        <option value="fixed">Fixed</option>
+        <option value="pinned">Pinned</option>
+        <option value="roller">Roller (uz)</option>
+        <option value="free">Free (remove)</option>
+      </select>
+      <button id="ed-supBase">All base nodes</button>
+    </div>
+    <label class="field"><span>Section for new members</span><select id="ed-section"></select></label>
+    <div class="row">
+      <button id="ed-fillCols">Columns at all grid points</button>
+      <button id="ed-fillBeams">Beams on this level</button>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Template</summary>
+    <label class="field"><span>Template</span>
+      <select id="ed-tpl">
+        <option value="rectangle">Rectangle / grillage</option>
+        <option value="portal">Portal frame (2D)</option>
+        <option value="space">Space frame (bays × storeys)</option>
+        <option value="plet">PLET (definition to come)</option>
+        <option value="ilt">ILT (definition to come)</option>
+      </select>
+    </label>
+    <div id="ed-tplFields"></div>
+    <div class="note">Spacings: <code>6, 6, 4</code> or <code>3@6, 4</code>. Replaces the current model; Undo brings it back.</div>
+    <div class="note" id="ed-tplNote"></div>
+    <div class="row"><button id="ed-tplGo">Generate</button></div>
+  </details>
+
+  <details>
+    <summary>Grid and levels</summary>
+    <div class="pair"><label class="field"><span>X spacing (m)</span><input id="ed-gx" autocomplete="off"></label>
+      <label class="field"><span>X start</span><input id="ed-gx0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="pair"><label class="field"><span>Y spacing (m)</span><input id="ed-gy" autocomplete="off"></label>
+      <label class="field"><span>Y start</span><input id="ed-gy0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="pair"><label class="field"><span>Level spacing Z (m)</span><input id="ed-gz" autocomplete="off"></label>
+      <label class="field"><span>Z start</span><input id="ed-gz0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="row"><button id="ed-gridGo">Apply grid</button></div>
+  </details>
+
+  <details>
+    <summary>Sections</summary>
+    <label class="field"><span>Shape</span>
+      <select id="ed-secShape">
+        <option value="RHS">RHS (rectangular hollow)</option>
+        <option value="SHS">SHS (square hollow)</option>
+        <option value="CHS">CHS (pipe)</option>
+        <option value="I">I beam</option>
+        <option value="C">C channel</option>
+        <option value="L">L angle</option>
+      </select>
+    </label>
+    <div id="ed-secDims"></div>
+    <label class="field"><span>Name (optional)</span><input id="ed-secId" autocomplete="off"></label>
+    <div class="row"><button id="ed-secAdd">Add section</button></div>
+  </details>
+
+  <details open>
+    <summary>Model</summary>
+    <label class="field"><span>Title</span><input id="ed-title" autocomplete="off"></label>
+    <div class="row">
+      <button id="ed-undo">Undo</button>
+      <button id="ed-redo">Redo</button>
+      <button id="ed-renumber">Renumber</button>
+      <button id="ed-clear">Clear</button>
+    </div>
+    <div class="row">
+      <button id="ed-copy">Copy YAML</button>
+      <button id="ed-download">Download YAML</button>
+    </div>
+    <label class="field"><span>Model file (YAML)</span><textarea id="ed-yaml" readonly spellcheck="false"></textarea></label>
+  </details>
+</aside>
 
 <dl id="info" hidden></dl>
 <div id="status">Loading…</div>
