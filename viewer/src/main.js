@@ -20,8 +20,9 @@ const picker = $('example');
 const view = createScene($('view'), $('labels'));
 const ui = createUI(view, {
   canvas: $('view'),
-  views: [...document.querySelectorAll('[data-view]')],
-  toggles: [...document.querySelectorAll('[data-layer]')],
+  // The header's buttons only: the load case page has viewers of its own.
+  views: [...document.querySelectorAll('header [data-view]')],
+  toggles: [...document.querySelectorAll('header [data-layer]')],
   fit: $('fit'),
   info: $('info'),
   panes: $('panes'),
@@ -58,10 +59,27 @@ const editor = createEditor(view, ui, {
     loads?.modelChanged();
   },
 }, () => currentRaw);
+// Two more viewers on the load case page: the model with its loads, and
+// the results with the stress contour. Each is a scene + controls of its
+// own (scene.js, ui.js), on its own canvas.
+function miniViewer(root) {
+  const q = sel => root.querySelector(sel);
+  const v = createScene(q('canvas'), q('.lp-labels'));
+  const u = createUI(v, {
+    canvas: q('canvas'), views: [...root.querySelectorAll('[data-view]')],
+    toggles: [...root.querySelectorAll('[data-layer]')], fit: q('.lp-fit'), info: q('.lp-info'),
+  });
+  // Not offered here: local axes and centrelines (main viewer only).
+  v.show('triads', false); v.show('lines', false);
+  u.setView('iso');
+  return { view: v, ui: u };
+}
 const lpIds = ['back', 'name', 'node', 'nodeNote', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz', 'E', 'nu', 'sup',
-  'save', 'run', 'msg', 'results', 'summary', 'showDef', 'scale', 'view', 'react', 'mem'];
+  'save', 'run', 'msg', 'results', 'summary', 'showDef', 'scale', 'view', 'react', 'mem',
+  'contour', 'rdef', 'cbar', 'cticks', 'cnote'];
 const loads = createLoadsPage(view, ui, editor, {
-  page: $('loads'), open: $('loadsOpen'), solid: document.querySelector('[data-layer="solid"]'),
+  page: $('loads'), open: $('loadsOpen'), solid: document.querySelector('header [data-layer="solid"]'),
+  modelViewer: miniViewer($('lp-mv')), resultViewer: miniViewer($('lp-rv')),
   ...Object.fromEntries(lpIds.map(id => [id, $(`lp-${id}`)])),
 });
 window.__frame3dLoads = loads;

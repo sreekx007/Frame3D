@@ -133,7 +133,7 @@
   #loads { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
            padding: 0 0 calc(24px + env(safe-area-inset-bottom)); }
   #loads[hidden] { display: none; }
-  #lp-top { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center;
+  #lp-top { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center;
             padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top));
             background: var(--panel); border-bottom: 1px solid var(--line-ui); }
   #lp-top h2 { font-size: 16px; margin: 0; }
@@ -166,6 +166,24 @@
   table.lp-out .strong { font-weight: 700; }
   table.lp-out .warn { color: var(--error); text-align: left; }
   body.loads-open header, body.loads-open #editor { visibility: hidden; }
+  .lp-viewer { border: 1px solid var(--line-ui); border-radius: 8px; overflow: hidden; margin: 6px 0; background: var(--bg); }
+  .lp-vbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px;
+             background: var(--panel); border-bottom: 1px solid var(--line-ui); }
+  .lp-vbar button { padding: 4px 8px; min-height: 30px; }
+  .lp-stage { position: relative; height: min(56vh, 440px); overflow: hidden; isolation: isolate; }
+  .lp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .lp-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lp-info { position: absolute; right: 8px; bottom: 8px; margin: 0; padding: 8px 10px; display: grid;
+             grid-template-columns: auto auto; gap: 2px 10px; font-size: 12px;
+             background: var(--panel); border: 1px solid var(--line-ui); border-radius: 8px; }
+  .lp-info[hidden] { display: none; }
+  .lp-info dt { color: var(--muted); }
+  .lp-info dd { margin: 0; }
+  .lbl.load { color: #b03a2e; background: var(--panel); border: 1px solid #e6b0aa; font-weight: 600; }
+  .lbl.load.moment { color: #7d3c98; border-color: #d2b4de; }
+  .lp-bar { max-width: 520px; margin: 4px 0 8px; }
+  #lp-cbar { height: 14px; border-radius: 3px; border: 1px solid var(--line-ui); }
+  #lp-cticks { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
   /* Phone: the four-pane layout is too small to read (spec 8.3). */
   @media (max-width: 700px) {
     [data-view="quad"] { display: none; }
@@ -221,6 +239,16 @@
   <div class="lp-body">
     <label class="field"><span>Load case name</span><input id="lp-name" autocomplete="off"></label>
 
+    <h3>Model and loads</h3>
+    <div class="lp-viewer" id="lp-mv">
+      <div class="lp-vbar">
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button>
+        <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label>
+      </div>
+      <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>
+    </div>
+    <div class="note">Red arrows: forces, pointing at the node. Purple double-headed arrows: moments, right-hand rule. Arrow lengths are fixed; the labels give the values. Updates as you type.</div>
+
     <h3>Bulkhead pipe end loading</h3>
     <label class="field"><span>Applied at node</span><select id="lp-node"></select></label>
     <div class="note" id="lp-nodeNote"></div>
@@ -255,8 +283,24 @@
     <div id="lp-results" hidden>
       <h3>Results — linear elastic</h3>
       <dl id="lp-summary"></dl>
+      <h4>Stress contour</h4>
       <div class="row">
-        <label class="tog"><input type="checkbox" id="lp-showDef" checked> Deflected shape on the model</label>
+        <select id="lp-contour" aria-label="Contour quantity" style="width:auto">
+          <option value="vm">Von Mises σvm</option>
+          <option value="sx">Normal stress σx (tension +)</option>
+        </select>
+        <label class="tog"><input type="checkbox" id="lp-rdef"> Deflected shape</label>
+      </div>
+    <div class="lp-viewer" id="lp-rv">
+      <div class="lp-vbar">
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button>
+        <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label><label class="tog"><input type="checkbox" data-layer="edges" checked> Edges</label>
+      </div>
+      <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>
+    </div>
+      <div class="lp-bar"><div id="lp-cbar"></div><div id="lp-cticks"></div><div class="note" id="lp-cnote"></div></div>
+      <div class="row">
+        <label class="tog"><input type="checkbox" id="lp-showDef" checked> Deflected shape on the main model</label>
         <label class="field" style="width:130px;margin:0"><span>Drawing scale ×</span><input id="lp-scale" inputmode="decimal" autocomplete="off"></label>
         <button id="lp-view">View on model</button>
       </div>

@@ -113,3 +113,26 @@ test('deflected shape: ends land on the displaced nodes', () => {
   assert.deepEqual(lines[0][0], [0, 0, 0]);
   near(Math.abs(S.autoScale(m, r) * r.checks.maxDisp.value), 0.05 * 4);
 });
+
+test('contour field: point stress agrees with the end stresses, ramps and ranges', async () => {
+  const Fd = await import('../src/field.js');
+  const G = await import('../src/geom.js');
+  const m = cantilever([1, 0, 0], RHS, { F: [20e3, 0, -10e3], M: [5e3, 0, 0] });
+  const r = S.analyse(m, 'LC'), x = r.members[0], p = P.sectionProps(RHS);
+  // At the root corners the largest sigma_x and von Mises equal endStress.
+  const corners = [[-0.15, -0.3], [-0.15, 0.3], [0.15, -0.3], [0.15, 0.3]];
+  near(Math.max(...corners.map(([y, z]) => Math.abs(Fd.pointStress(p, x.ends, 0, y, z, 'sx')))), x.stress.i.sigma);
+  near(Math.max(...corners.map(([y, z]) => Fd.pointStress(p, x.ends, 0, y, z, 'vm'))), x.stress.i.vm);
+  // Root top fibre in tension (hogging under a downward tip load) plus axial.
+  near(Fd.pointStress(p, x.ends, 0, 0, 0.3, 'sx'), 20e3 / p.A + 10e3 * 4 * 0.3 / p.Iy);
+  // Mid-length: moment halves.
+  near(Fd.pointStress(p, x.ends, 0.5, 0, 0.3, 'sx'), 20e3 / p.A + 10e3 * 2 * 0.3 / p.Iy);
+  assert.deepEqual(Fd.contourRange([-2, 5], true), [-5, 5]);
+  assert.deepEqual(Fd.contourRange([1, 5], false), [0, 5]);
+  assert.deepEqual(Fd.ramp(true)(0.5), [0.96, 0.96, 0.96]);   // white at zero
+  assert.deepEqual(Fd.ticks([0, 4]), [0, 1, 2, 3, 4]);
+  // One field value per extruded vertex, same count as extrudeMember.
+  const mem = { stations: [0, 1, 2], frame: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+  const sec = { loops: [[[0, 0], [1, 0], [1, 1]]] };
+  assert.equal(G.extrudeField(mem, sec, () => 1).length * 3, G.extrudeMember(mem, sec, [0, 0, 0]).positions.length);
+});

@@ -11,12 +11,66 @@
 
 import * as M from './model.js';
 import { analyse, deflectedLines, autoScale, DOFS } from './solve.js';
+import { sectionProps } from './props.js';
+import { CONTOURS, pointStress, contourRange, ramp, rampCSS, ticks } from './field.js';
+import { parseBundle } from './bundle.js';
+
+// Stations along each member for the contour: the stress is linear in s
+// for sigma_x, so these only smooth von Mises where torsion and bending mix.
+const CONTOUR_STATIONS = 12;
 
 const kN = v => v / 1e3, MPa = v => v / 1e6;
 const f1 = v => (Math.abs(v) < 5e-4 ? '0' : v.toFixed(Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2));
 
 export function createLoadsPage(view, ui, editor, els) {
   let result = null, resultFor = null, scale = 1;
+  const mv = els.modelViewer, rv = els.resultViewer;
+
+  // ---- model viewer: the model and the loads in the form, live ----------
+  function formLoads() {
+    const val = inp => { const v = Number(String(inp.value).trim() || '0'); return Number.isFinite(v) ? v : 0; };
+    const F = ['Fx', 'Fy', 'Fz'].map(k => val(els[k]));
+    const Mo = ['Mx', 'My', 'Mz'].map(k => val(els[k]));
+    const m = editor.ensure(), at = m.nodes[els.node.value];
+    if (!at) return [];
+    const ax = 'XYZ';
+    return [{ at, F, M: Mo, text: (kind, a, v) => `${kind}${ax[a].toLowerCase()} ${M.fmt(v)} ${kind === 'F' ? 'kN' : 'kNm'}` }];
+  }
+  function drawModel(fit = false) {
+    const b = parseBundle(M.toBundle(editor.ensure()));
+    mv.ui.load(b, { keepCamera: !fit });
+    mv.view.setLoads(formLoads());
+    mv.ui.requestRender();
+  }
+  const redrawLoads = () => { mv.view.setLoads(formLoads()); mv.ui.requestRender(); };
+
+  // ---- results viewer: stress contour on the section surfaces ------------
+  function drawResults(fit = false) {
+    if (!result) return;
+    const m = resultFor, kind = els.contour.value, info = CONTOURS[kind];
+    const raw = M.toBundle(m);
+    raw.members = raw.members.map(x => ({ ...x,
+      stations: Array.from({ length: CONTOUR_STATIONS + 1 }, (_, k) => x.length * k / CONTOUR_STATIONS) }));
+    const b = parseBundle(raw);
+    const byId = new Map(result.members.map(x => [x.id, { ...x, p: sectionProps(m.sections[x.section]) }]));
+    const at = (id, s, y, z) => { const x = byId.get(id); return pointStress(x.p, x.ends, s / x.L, y, z, kind); };
+    // Range over the same points the surface is coloured at.
+    const samples = [];
+    for (const mb of b.members) {
+      const loops = b.sections[mb.section].loops;
+      for (const s of mb.stations) for (const loop of loops) for (const [y, z] of loop) samples.push(at(mb.id, s, y, z));
+    }
+    const range = contourRange(samples, info.diverging), col = ramp(info.diverging);
+    const colour = (id, s, y, z) => col((at(id, s, y, z) - range[0]) / (range[1] - range[0]));
+    rv.ui.load(b, { keepCamera: !fit, colour });
+    rv.view.setResultLines(els.rdef.checked ? deflectedLines(m, result, Number(els.scale.value) || scale) : null);
+    els.cbar.style.background = rampCSS(info.diverging);
+    els.cticks.replaceChildren(...ticks(range).map(v => { const d = document.createElement('span'); d.textContent = f1(MPa(v)); return d; }));
+    const peak = info.diverging ? `largest tension ${f1(MPa(Math.max(...samples)))} MPa, compression ${f1(MPa(-Math.min(...samples)))} MPa`
+                                : `peak ${f1(MPa(Math.max(...samples)))} MPa`;
+    els.cnote.textContent = `${info.label}, MPa: ${peak}. Beam theory on the true section outline; drawn on the undeformed shape.`;
+    rv.ui.requestRender();
+  }
 
   const say = (text, bad = false) => { els.msg.textContent = text; els.msg.dataset.kind = bad ? 'warn' : ''; };
   const num = (inp, what) => {
@@ -59,6 +113,11 @@ export function createLoadsPage(view, ui, editor, els) {
 
   // Write the form into the model (one undo step). Returns the model.
   function save() {
+    const out = saveModel();
+    drawModel();
+    return out;
+  }
+  function saveModel() {
     let m = editor.ensure();
     const F = ['Fx', 'Fy', 'Fz'].map(k => num(els[k], k) * 1e3);
     const Mo = ['Mx', 'My', 'Mz'].map(k => num(els[k], k) * 1e3);
@@ -80,6 +139,7 @@ export function createLoadsPage(view, ui, editor, els) {
     els.scale.value = M.fmt(Math.round(scale));
     show(m, result, performance.now() - t0);
     draw();
+    drawResults(true);
   }
 
   function draw() {
@@ -151,6 +211,7 @@ export function createLoadsPage(view, ui, editor, els) {
     fillForm();
     els.page.hidden = false;
     document.body.classList.add('loads-open');
+    drawModel(true);
     if (result && resultFor !== editor.model) modelChanged();
     if (!result) els.results.hidden = true;
   }
@@ -163,8 +224,11 @@ export function createLoadsPage(view, ui, editor, els) {
 
   els.open.addEventListener('click', guard(open));
   els.back.addEventListener('click', close);
-  els.node.addEventListener('change', fillLoad);
-  els.name.addEventListener('change', fillLoad);
+  els.node.addEventListener('change', () => { fillLoad(); redrawLoads(); });
+  els.name.addEventListener('change', () => { fillLoad(); redrawLoads(); });
+  for (const k of ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']) els[k].addEventListener('input', redrawLoads);
+  els.contour.addEventListener('change', () => drawResults());
+  els.rdef.addEventListener('change', () => drawResults());
   els.save.addEventListener('click', guard(save));
   els.run.addEventListener('click', guard(run));
   // View on model: solids off, so the deflected centrelines are not hidden
@@ -174,7 +238,7 @@ export function createLoadsPage(view, ui, editor, els) {
     close();
   });
   els.showDef.addEventListener('change', draw);
-  els.scale.addEventListener('change', draw);
+  els.scale.addEventListener('change', () => { draw(); drawResults(); });
 
   return { open, close, modelChanged, get result() { return result; } };
 }

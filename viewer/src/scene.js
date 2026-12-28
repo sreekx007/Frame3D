@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { extrudeMember, memberCaps, memberEnds, modelBounds } from './geom.js';
+import { extrudeField, extrudeMember, memberCaps, memberEnds, modelBounds } from './geom.js';
 
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -54,6 +54,7 @@ export function createScene(canvas, labelHost) {
   const groups = {
     solid: new THREE.Group(), edges: new THREE.Group(), lines: new THREE.Group(),
     supports: new THREE.Group(), triads: new THREE.Group(), labels: new THREE.Group(),
+    loads: new THREE.Group(),
   };
   Object.values(groups).forEach(g => scene.add(g));
 
@@ -120,6 +121,14 @@ export function createScene(canvas, labelHost) {
       // Push faces back a little so the edge lines draw cleanly on top.
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
+    // Stress contour (opts.colour(memberId, s, y, z) -> [r, g, b]): per-vertex
+    // colours on the true section surface, unlit so a colour on the model
+    // is the colour on the bar; the edge lines carry the shape.
+    const colourMat = new THREE.MeshBasicMaterial({
+      vertexColors: true, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+    const paint = (geo, cols) => geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols.flat()), 3));
     const edgeMat = new THREE.LineBasicMaterial({ color: css('--edge') || '#2b3440' });
     const lineMat = new THREE.LineBasicMaterial({ color: css('--line') || '#c0392b' });
 
@@ -133,7 +142,8 @@ export function createScene(canvas, labelHost) {
       geo.setAttribute('position', new THREE.BufferAttribute(g.positions, 3));
       geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
       geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, steel);
+      if (opts.colour) paint(geo, extrudeField(m, sec, (s, y, z) => opts.colour(m.id, s, y, z)));
+      const mesh = new THREE.Mesh(geo, opts.colour ? colourMat : steel);
       mesh.userData.member = m.id;
       groups.solid.add(mesh);
       groups.edges.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
@@ -150,7 +160,8 @@ export function createScene(canvas, labelHost) {
         cg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
         cg.setIndex(tris.flat());
         cg.computeVertexNormals();
-        const capMesh = new THREE.Mesh(cg, steel);
+        if (opts.colour) paint(cg, flat.map(q => opts.colour(m.id, cap.s, q.x, q.y)));
+        const capMesh = new THREE.Mesh(cg, opts.colour ? colourMat : steel);
         capMesh.userData.member = m.id;
         groups.solid.add(capMesh);
       }
@@ -174,6 +185,7 @@ export function createScene(canvas, labelHost) {
     }
 
     for (const [id, p] of bundle.nodes) groups.labels.add(label(id, new THREE.Vector3(...p), 'node'));
+    for (const o of groups.labels.children) o.visible = groups.labels.visible;
 
     // Support symbols, sized to the model, below the section.
     const sz = Math.max(0.04 * span, 1.5 * b.pad);
@@ -191,6 +203,47 @@ export function createScene(canvas, labelHost) {
       groups.supports.add(obj);
     }
     if (!opts.keepCamera) fit();
+  }
+
+  // Load arrows (load case page). Each non-zero component is one arrow of
+  // a fixed length (a share of the model size -- forces and moments have
+  // no common scale), labelled with its value. Forces point AT the node;
+  // moments are double-headed arrows along the moment vector (right-hand
+  // rule) starting at the node. loads: [{ at: [x, y, z], F: [..], M: [..],
+  // text: (kind, axis, value) -> label }].
+  function setLoads(loads) {
+    const g = groups.loads;
+    for (const o of [...g.children]) {
+      o.traverse(c => { c.geometry?.dispose?.(); if (c.element) c.element.remove(); });
+      g.remove(o);
+    }
+    if (!state.bounds || !loads?.length) return;
+    const span = Math.max(...state.bounds.hi.map((h, i) => h - state.bounds.lo[i]));
+    const len = 0.22 * span;
+    const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+    const top = o => o.traverse(c => { if (c.material) { c.material.depthTest = false; c.renderOrder = 30; } });
+    for (const l of loads) {
+      const p = new THREE.Vector3(...l.at);
+      (l.F ?? []).forEach((v, a) => {
+        if (!v) return;
+        const d = axes[a].clone().multiplyScalar(Math.sign(v));
+        const tail = p.clone().addScaledVector(d, -len);
+        const arrow = new THREE.ArrowHelper(d, tail, len, 0xd0392b, 0.24 * len, 0.13 * len);
+        top(arrow); g.add(arrow);
+        g.add(label(l.text('F', a, v), tail, 'load'));
+      });
+      (l.M ?? []).forEach((v, a) => {
+        if (!v) return;
+        const d = axes[a].clone().multiplyScalar(Math.sign(v));
+        const arrow = new THREE.ArrowHelper(d, p, len, 0x7d3c98, 0.2 * len, 0.1 * len);
+        const head2 = new THREE.Mesh(new THREE.ConeGeometry(0.05 * len, 0.2 * len, 12),
+                                     new THREE.MeshBasicMaterial({ color: 0x7d3c98 }));
+        head2.position.copy(p).addScaledVector(d, 0.72 * len);
+        head2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+        top(arrow); top(head2); g.add(arrow, head2);
+        g.add(label(l.text('M', a, v), p.clone().addScaledVector(d, 1.08 * len), 'load moment'));
+      });
+    }
   }
 
   function withPoints(b, pts, pad) {
@@ -299,16 +352,19 @@ export function createScene(canvas, labelHost) {
     fit();
   }
 
+  // Labels are CSS elements, which a hidden group does not hide (the CSS2D
+  // renderer looks at each label's own flag), so the flag is set per
+  // label -- node and member labels only; load labels stay.
   function show(name, on) {
     groups[name].visible = on;
-    if (name === 'labels') labels.domElement.style.display = on ? '' : 'none';
+    if (name === 'labels') for (const o of groups.labels.children) o.visible = on;
   }
 
   // Meshes a tap can hit: the extruded members (side walls and caps).
   const pickables = () => groups.solid.children;
 
   return {
-    renderer, scene, persp, ortho, state, pickables, overlay, setResultLines,
+    renderer, scene, persp, ortho, state, pickables, overlay, setResultLines, setLoads,
     load, resize, render, fit, setView, show, cameraFor, applyTheme,
     version: THREE.REVISION,
   };

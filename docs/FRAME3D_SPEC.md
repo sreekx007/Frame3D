@@ -847,12 +847,19 @@ in the draft and written in the YAML.
 | Item | What |
 |---|---|
 | Load case name | Default **Installation-PipelineLoading Check** |
+| Model and loads viewer | A 3D viewer of its own (3D, Plan, Front, Side, Fit, Labels) showing the model, its supports and the loads in the form as arrows, redrawn as you type: forces red, pointing at the node; moments purple, double-headed along the moment vector (right-hand rule). Arrow length fixed (22 % of the model size); labels give the values |
 | Bulkhead pipe end loading | Node: default the bulkhead pipe's outer end (the free end of a BulkheadPipe member furthest towards −X); any node can be picked. Forces Fx, Fy, Fz in kN and moments Mx, My, Mz in kNm, global axes, right-hand rule |
 | Material | E (GPa) and ν for all members; default 210 GPa, 0.3 (placeholder) |
 | Supports | Listed; edited in Edit → Support |
 | Save to model | Writes `load_cases` and `materials` into the model (4.5) |
 | Run analysis | Saves, then runs `solve.js` in the browser |
 | Results | Summary (largest displacement, displacement at the loaded node, largest von Mises stress, equilibrium residual, unknowns, time); reactions per support; members sorted by von Mises stress with internal forces at their worse end; deflected shape drawn over the model at an adjustable scale (default: largest displacement = 8 % of the model's largest dimension). **View on model** turns Solid off so the deflected centrelines show |
+
+Below the summary, a **results viewer** shows the **stress contour** on
+the true section surfaces (8.7.3), with a colour bar in MPa, a choice of
+von Mises σvm or normal stress σx, and the deflected shape on request.
+Both page viewers are separate scenes on their own canvases, made from
+the same scene.js and ui.js as the main viewer.
 
 Results belong to the model as it was at Run; any later edit removes
 them and the deflected shape, and the page asks for a new run.
@@ -893,6 +900,20 @@ over the four outline corners (box, I) or round the outside (pipe,
 Vy, Vz. Because there are no member loads yet, forces vary linearly
 along a member and the ends hold the extremes.
 
+#### 8.7.3 Stress contour (`field.js`)
+
+Each member is drawn with 12 stations along it and coloured per vertex
+by beam theory at that point of the outline:
+σx(s, y, z) = N/A + My(s) z / Iy − Mz(s) y / Iz, with N, T constant and
+My, Mz linear between the internal end values (no member loads);
+τ = |T| / Wt taken uniform; σvm = √(σx² + 3τ²). The contour's peak
+therefore equals the member table's σvm. Colours are unlit, so a colour
+on the model is the colour on the bar. Sequential map (blue → red, FEA
+convention) for σvm from 0; diverging map for σx centred on zero (blue
+compression, white zero, red tension). Drawn on the undeformed shape.
+This is beam theory, not the D12 section-FE field, which replaces
+pointStress when F2 brings sectionproperties.
+
 **Not in E1.** Box select (E2), springs and prescribed displacements (E2), copy/repeat, mirror,
 subdivide, auto-split at crossing nodes (E3), text commands and table
 paste (E4), member roll and reference vectors.
@@ -922,6 +943,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| S2 | `viewer/` | Load case page: model-and-loads viewer with load arrows; results viewer with stress contour (σvm, σx), colour bar, deflected shape (8.7, 8.7.3) | Node: contour point stress = end stresses at the corners and by hand at root and mid-length; ranges, ramps, ticks; one value per extruded vertex. Driven in Chromium at 1200x900 and 390x844 with element screenshots; contour peak = table peak — **DONE 28 Dec 2026** |
 | S1 | `viewer/`, section, element, solve | Browser linear elastic solver and Python twin (8.7.1, 8.7.2); load case page (8.7); PLET supports at hinge ends and slider mid nodes; RHS with separate flange and web thickness | Closed forms in Node and Python (Timoshenko cantilever in three directions, axial, torsion, propped beam 5P/16 and 3PL/16 to the shear-deformation margin, section properties by hand, unequal RHS); Python = browser on the PLET in two profile sets to 1e-9 (displacements, reactions, end forces, stresses); mechanism, missing material, unknown case, unsupported items refused; page driven in Chromium at desktop and phone size — **DONE 28 Dec 2026** |
 | E8 | `viewer/` | PLET: four slider beams (PSC), one each side of each yoke hinge, linked to split side beams | Node tests (31 members, 27 nodes, slider and link geometry by hand, every link on a side beam node, parameters move them, sliders past either end refused); parity of a split, reassigned and moved PLET — **DONE 28 Dec 2026** |
 | E7 | `viewer/` | Add node (at a point, or relative to a node with optional member); section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |

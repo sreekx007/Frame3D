@@ -10,7 +10,8 @@
 //
 // SMOKE_STEPS='<json>' runs a list of steps after load, for driving the
 // editor: {"click": sel} {"fill": [sel, value]} {"select": [sel, value]}
-// {"tap": [x, y]} {"tapPoint": [X, Y, Z]} {"shot": path} {"text": sel} (prints that element's text).
+// {"tap": [x, y]} {"tapPoint": [X, Y, Z]} {"shot": path} {"text": sel} (prints that element's text)
+// {"shotEl": [sel, path]} (scrolls the element into view and shoots just it).
 //
 // THREE_LOCAL=<dir> serves the pinned CDN URLs from a local copy of the
 // same three.js npm package (`npm pack three@0.187.0`, extracted; <dir> is
@@ -91,6 +92,11 @@ try {
       await page.mouse.click(x, y);
     }
     if (st.shot) await page.screenshot({ path: st.shot });
+    if (st.shotEl) {
+      const el = page.locator(st.shotEl[0]);
+      await el.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+      await el.screenshot({ path: st.shotEl[1] });
+    }
     if (st.text) console.log(`  ${st.text}: ${(await page.textContent(st.text))?.trim()}`);
     await page.waitForTimeout(250);
   }

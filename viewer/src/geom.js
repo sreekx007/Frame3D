@@ -58,6 +58,22 @@ export function extrudeMember(member, section, origin) {
   return { positions, indices };
 }
 
+// One value per vertex of extrudeMember's output, in the same order:
+// f(s, y, z) at each quad corner. For vertex colours (stress contours).
+export function extrudeField(member, section, f) {
+  const st = member.stations, out = [];
+  for (const loop of section.loops) {
+    const n = loop.length;
+    for (let k = 0; k < st.length - 1; k++) {
+      for (let p = 0; p < n; p++) {
+        const a = loop[p], b = loop[(p + 1) % n];
+        out.push(f(st[k], a[0], a[1]), f(st[k], b[0], b[1]), f(st[k + 1], b[0], b[1]), f(st[k + 1], a[0], a[1]));
+      }
+    }
+  }
+  return out;
+}
+
 // End caps: the 2D loops plus where they sit. The scene triangulates the 2D
 // polygon-with-holes and maps it through toWorld.
 export function memberCaps(member, origin) {
