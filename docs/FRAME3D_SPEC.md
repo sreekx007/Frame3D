@@ -76,6 +76,7 @@ first implements each one starts.
 | D16 | Model input through a **web editor** in the viewer page (8.6): grid lines and levels with tap-to-add members on a working plane (C), parametric templates (B), free drawing for extras (A). Templates for **PLET and ILT** structures to be added from definitions the user will supply | agreed 28 Dec 2026 | Typing coordinates for every node does not scale; a grid plus templates makes most nodes without typing, and drawing on grid points keeps the rest exact |
 | D17 | The editor saves by **Copy YAML / Download YAML** of the 4.5 model file; a browser-local draft guards against a reload; storage in the artifact later | agreed 28 Dec 2026 | The YAML file is the one source of truth the solver reads; a draft in one browser is a convenience, never the saved copy |
 | D18 | **The linear elastic solver runs in the browser** (`viewer/src/props.js`, `solve.js`), so an analysis can be set up and run on a phone; a **Python twin** (`frame3d/section/props.py`, `element/beam.py`, `solve/static.py`) implements the same element, supports and recovery and the two are compared case by case (`frame3d/tests/test_solver.py`, 1e-9 relative). Section properties for the solver are closed forms (8.7.2) until F2 brings sectionproperties | decided 28 Dec 2026 on the user's request for an elastic solver usable from the phone | A solver only in Python would need a server the phone can reach; one only in JavaScript would leave the reference implementation untested. Two implementations that must agree catch each other's sign errors; the cost is keeping them in step, which the parity test enforces |
+| D19 | The viewer is published as the **Frame analysis** tool of SSKM-Tools, pushed to its `main` (live on its GitHub Pages), as a copy made by `tools/export_sskm.sh`; Frame3D stays the source (8.8) | agreed 28 Dec 2026 | One codebase, two places to open it; the SSKM copy vendors three.js because SSKM tools load nothing from other sites |
 | D15 | The viewer reads a **viewer bundle** (section 8.5), not the `.npz` results, and does the extrusion and the D12 stress superposition itself, in JavaScript | proposed | A bundle of per-vertex stresses for every case would be tens of MB, too large for a phone; frames, section loops, unit fields and station resultants are a few MB. The cost is that two pieces of arithmetic exist in two languages, which V14 pins against each other |
 
 ---
@@ -889,6 +890,18 @@ the same scene.js and ui.js as the main viewer.
 Results belong to the model as it was at Run; any later edit removes
 them and the deflected shape, and the page asks for a new run.
 
+### 8.8 Copy in SSKM-Tools (D19)
+
+The viewer is also a tool of SSKM-Tools (`sreekx007/SSKM-Tools`, live at
+`sreekx007.github.io/SSKM-Tools/frame-analysis/`). `tools/export_sskm.sh
+<sskm-tools-dir> [<three-package-dir>]` makes the copy: it replaces
+`frame-analysis/` with `viewer/index.html`, `src/` and `examples/`;
+vendors the pinned three.js (three.module.js, three.core.js,
+OrbitControls, CSS2DRenderer, LICENSE) into `vendor/three/` and points
+the import map at it, so that copy loads nothing from other sites; and
+adds a link back to the SSKM tools page and the SSKM accent colour.
+Frame3D stays the source: change it here, run the script, commit there.
+
 #### 8.7.1 Solver (`solve.js`, `frame3d/solve/static.py`)
 
 12-DOF Timoshenko element of 6.1 (φ from the shear areas below),
@@ -968,6 +981,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| S5 | tools | `tools/export_sskm.sh`; Frame analysis added to SSKM-Tools `main` (2bbe30d) with vendored three.js, landing page entry and README row | SSKM copy served from its root with all other sites blocked: landing page → tool, PLET loads, analysis runs, contour drawn, link back, no console errors — **DONE 28 Dec 2026** |
 | S4 | `viewer/`, viz | Supports section: named support conditions, editable in place (name, DOFs, nodes); form for node lists; Support tool applies the form; names in YAML, bundle (JS and Python), load case page and reactions; PLET supports named | Node test (grouping, group edit, name kept and cleared, empty fixity refused, node lists, YAML, round trip); parity through the regenerated example; driven in Chromium (rename, DOF change, new condition at two nodes, undo, names on the load case page) — **DONE 28 Dec 2026** |
 | S3 | `viewer/` | Stress threshold filter (contour and member table); drafts matched to the open file by content, not title; template defaults versioned (PLET v2) | Driven in Chromium: threshold 25 MPa leaves 12 of 35 members, unticking restores all — **DONE 28 Dec 2026** |
 | S2 | `viewer/` | Load case page: model-and-loads viewer with load arrows; results viewer with stress contour (σvm, σx), colour bar, deflected shape (8.7, 8.7.3) | Node: contour point stress = end stresses at the corners and by hand at root and mid-length; ranges, ramps, ticks; one value per extruded vertex. Driven in Chromium at 1200x900 and 390x844 with element screenshots; contour peak = table peak — **DONE 28 Dec 2026** |
