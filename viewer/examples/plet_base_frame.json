@@ -2142,7 +2142,8 @@
     "uy",
     "uz"
    ],
-   "kind": "pinned"
+   "kind": "pinned",
+   "name": "Yoke hinge pin"
   },
   {
    "node": "N19",
@@ -2151,35 +2152,40 @@
     "uy",
     "uz"
    ],
-   "kind": "pinned"
+   "kind": "pinned",
+   "name": "Yoke hinge pin"
   },
   {
    "node": "N21",
    "fix": [
     "uz"
    ],
-   "kind": "roller"
+   "kind": "roller",
+   "name": "Slider bearing"
   },
   {
    "node": "N24",
    "fix": [
     "uz"
    ],
-   "kind": "roller"
+   "kind": "roller",
+   "name": "Slider bearing"
   },
   {
    "node": "N27",
    "fix": [
     "uz"
    ],
-   "kind": "roller"
+   "kind": "roller",
+   "name": "Slider bearing"
   },
   {
    "node": "N30",
    "fix": [
     "uz"
    ],
-   "kind": "roller"
+   "kind": "roller",
+   "name": "Slider bearing"
   }
  ],
  "materials": {

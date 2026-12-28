@@ -316,3 +316,27 @@ test('add node relative to a node, with or without a member', () => {
   assert.match(M.addNodeRelative(m, 'N9', [0, 4, 0], { member: 'RHS600x300x20' }).error, /already exists/);  // EB1
   assert.match(M.addNodeRelative(m, 'N99', [1, 0, 0]).error, /no node/);
 });
+
+test('supports: named conditions, grouped, edited as a group, names kept', () => {
+  let m = M.TEMPLATES.plet.build({});
+  let g = M.supportGroups(m);
+  assert.deepEqual(g.map(x => [x.name, x.fix.join(' '), x.nodes.length]),
+    [['Yoke hinge pin', 'ux uy uz', 2], ['Slider bearing', 'uz', 4]]);
+  // Edit the slider condition: rename and also hold uy.
+  m = M.editSupportGroup(m, g[1].nodes, { name: 'Slide connector', fix: ['uy', 'uz'] }).model;
+  g = M.supportGroups(m);
+  assert.deepEqual(g[1], { name: 'Slide connector', fix: ['uy', 'uz'], nodes: ['N21', 'N24', 'N27', 'N30'] });
+  assert.match(M.editSupportGroup(m, g[1].nodes, { name: 'x', fix: [] }).error, /at least one DOF/);
+  // Changing fixity without a name keeps the name; '' clears it.
+  m = M.setSupport(m, ['N21'], ['uz']);
+  assert.equal(m.supports.N21.name, 'Slide connector');
+  m = M.setSupport(m, ['N21'], ['uz'], '');
+  assert.ok(!('name' in m.supports.N21));
+  assert.equal(M.supportGroups(m).length, 3);       // N21 now its own unnamed condition
+  // Node lists.
+  assert.deepEqual(M.parseNodeList(m, 'N21, N24 N24;N27').nodes, ['N21', 'N24', 'N27']);
+  assert.match(M.parseNodeList(m, 'N21, N99').error, /no node N99/);
+  // YAML and bundle carry the name; round trip.
+  assert.match(M.toYAML(m), /N18: \{fix: \[ux, uy, uz\], name: "Yoke hinge pin"\}/);
+  assert.deepEqual(M.fromBundle(M.toBundle(m)).model.supports, m.supports);
+});

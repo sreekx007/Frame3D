@@ -242,6 +242,14 @@ export function createEditor(view, ui, els, getBundleRaw) {
       const p = nearest(ids.map(n => model().nodes[n]), e);
       if (!p) return;
       const n = M.findNode(model(), p);
+      if (els.support.value === 'custom') {
+        // The Supports section's name and DOFs; the node joins its list.
+        const fix = supForm();
+        if (!fix.length) { say('Tick at least one DOF in Supports, or pick a support type.', 'warn'); return; }
+        const name = $('ed-supName').value.trim();
+        commit(M.setSupport(model(), [n], fix, name), `${n}: ${name || fix.join(' ')}.`);
+        return;
+      }
       const fix = els.support.value === 'free' ? [] : M.SUPPORT_PRESETS[els.support.value];
       commit(M.setSupport(model(), [n], fix), `${n}: ${els.support.value}.`);
     }
@@ -305,6 +313,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
     els.nodeRow.hidden = tool !== 'node';
     if (tool === 'node') showNodeMode();
     refreshSectionPick();
+    renderSupports();
     if (picked && !(picked in m.nodes)) pick(null);
     els.splitAt.disabled = els.splitMode.value === 'mid';
 
@@ -535,6 +544,71 @@ export function createEditor(view, ui, els, getBundleRaw) {
     const lv = model().grid.z[0];
     const fix = els.support.value === 'free' ? [] : M.SUPPORT_PRESETS[els.support.value];
     commit(M.supportLevel(model(), lv, fix), `All nodes on Z = ${M.fmt(lv)} m: ${els.support.value}.`);
+  }));
+
+  // -------------------------------------------------------------- supports
+  // The Supports section (spec 8.6): one card per condition (name +
+  // fixity), every field editable in place; the form below adds or changes
+  // supports at listed nodes, and is what the Support tool's "As set in
+  // Supports" applies to a tapped node.
+  const SD = M.DOFS.map(d => $(`ed-sd-${d}`));
+  const supForm = () => M.DOFS.filter((d, k) => SD[k].checked);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+  function renderSupports() {
+    const list = $('ed-supList');
+    const groups = M.supportGroups(model());
+    $('ed-supNames').replaceChildren(...[...new Set(['Yoke hinge pin', 'Slider bearing', 'Mudmat bearing', 'Fixed base',
+      ...groups.map(g => g.name).filter(Boolean)])].map(n => new Option(n)));
+    if (!groups.length) { list.replaceChildren(el('div', { className: 'note', textContent: 'No supports yet.' })); return; }
+    list.replaceChildren(...groups.map(g => {
+      const name = el('input', { value: g.name, placeholder: 'unnamed condition', autocomplete: 'off' });
+      name.setAttribute('list', 'ed-supNames');
+      name.setAttribute('aria-label', 'Condition name');
+      name.addEventListener('change', guard(() => {
+        const r = M.editSupportGroup(model(), g.nodes, { name: name.value, fix: g.fix });
+        commit(r.model, `Renamed: ${name.value.trim() || 'unnamed'} (${g.nodes.length} node${g.nodes.length > 1 ? 's' : ''}).`);
+      }));
+      const del = el('button', { textContent: '✕', title: 'Remove this condition from all its nodes' });
+      del.addEventListener('click', guard(() => commit(M.setSupport(model(), g.nodes, []), `Supports removed at ${g.nodes.join(', ')}.`)));
+      const dofs = el('div', { className: 'dofs' }, ...M.DOFS.map(d => {
+        const cb = el('input', { type: 'checkbox', checked: g.fix.includes(d) });
+        cb.addEventListener('change', guard(() => {
+          const fix = M.DOFS.filter(x => (x === d ? cb.checked : g.fix.includes(x)));
+          const r = M.editSupportGroup(model(), g.nodes, { name: g.name, fix });
+          if (r.error) { cb.checked = !cb.checked; say(r.error, 'warn'); return; }
+          commit(r.model, `${g.name || 'Condition'}: ${fix.join(' ')}.`);
+        }));
+        return el('label', { className: 'tog' }, cb, ` ${d}`);
+      }));
+      const nodes = el('div', { className: 'sup-nodes' }, ...g.nodes.map(n => {
+        const x = el('button', { textContent: '✕', title: `Remove the support at ${n}` });
+        x.addEventListener('click', guard(() => commit(M.setSupport(model(), [n], []), `Support at ${n} removed.`)));
+        return el('span', { className: 'chip' }, n, x);
+      }));
+      const use = el('button', { textContent: 'Edit', title: 'Load this condition into the form below' });
+      use.addEventListener('click', () => {
+        $('ed-supNodes').value = g.nodes.join(', '); $('ed-supName').value = g.name;
+        SD.forEach((c, k) => { c.checked = g.fix.includes(M.DOFS[k]); });
+        say(`Loaded "${g.name || 'unnamed'}" into the form: change it and Apply, or add nodes.`);
+      });
+      return el('div', { className: 'sup-card' }, el('div', { className: 'sup-head' }, name, use, del), dofs, nodes);
+    }));
+  }
+
+  for (const b of document.querySelectorAll('[data-sp]')) {
+    b.addEventListener('click', () => {
+      const fix = M.SUPPORT_PRESETS[b.dataset.sp];
+      SD.forEach((c, k) => { c.checked = fix.includes(M.DOFS[k]); });
+    });
+  }
+  $('ed-supSet').addEventListener('click', guard(() => {
+    const r = M.parseNodeList(model(), $('ed-supNodes').value);
+    if (r.error) { say(r.error, 'warn'); return; }
+    const fix = supForm();
+    if (!fix.length) { say('Tick at least one DOF (or use ✕ on a support to remove it).', 'warn'); return; }
+    const name = $('ed-supName').value.trim();
+    commit(M.setSupport(model(), r.nodes, fix, name), `${r.nodes.join(', ')}: ${name || 'unnamed'} (${fix.join(' ')}).`);
   }));
 
   // Add node mode: labels, note and options follow At a point / Relative.

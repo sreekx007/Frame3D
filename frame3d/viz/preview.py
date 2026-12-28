@@ -45,7 +45,9 @@ TOP_LEVEL = {'frame3d', 'units', 'title', 'grid', 'materials', 'sections',
 # and for grouping results; the analysis does not read it.
 MEMBER_KEYS = {'i', 'j', 'section', 'material', 'ref', 'roll_deg',
                'release_i', 'release_j', 'offset_i', 'offset_j', 'entity'}
-SUPPORT_KEYS = {'fix', 'spring', 'prescribed'}
+# `name`: the support condition's name ("Yoke hinge pin"); the analysis
+# ignores it.
+SUPPORT_KEYS = {'fix', 'spring', 'prescribed', 'name'}
 DOFS = ('ux', 'uy', 'uz', 'rx', 'ry', 'rz')
 
 
@@ -133,7 +135,8 @@ def build(model: dict) -> dict:
         _check_keys(f'support {nid}', s, SUPPORT_KEYS)
         fix = list(s.get('fix', []))
         supports.append({'node': nid, 'fix': fix,
-                         'kind': _support_kind(fix)})
+                         'kind': _support_kind(fix),
+                         **({'name': str(s['name'])} if s.get('name') else {})})
 
     return {
         'frame3d_bundle': BUNDLE_VERSION,

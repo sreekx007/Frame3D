@@ -124,6 +124,17 @@
   #ed-msg { flex: 1; min-height: 36px; padding-top: 4px; font-size: 13px; line-height: 1.35; }
   #editor input[type="checkbox"] { width: auto; min-height: 0; padding: 0; }
   #editor label.tog { display: inline-flex; gap: 6px; align-items: center; }
+  #editor .sub { font-weight: 600; font-size: 13px; margin: 10px 0 2px; }
+  #editor .dofs { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+  #editor .dofs label.tog { padding: 2px 4px; }
+  #editor button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .sup-card { border: 1px solid var(--line-ui); border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: var(--panel); }
+  .sup-card .sup-head { display: flex; gap: 6px; align-items: center; }
+  .sup-card .sup-head input { flex: 1; }
+  .sup-card .sup-nodes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .sup-card .chip { font: 12px ui-monospace, monospace; border: 1px solid var(--line-ui); border-radius: 12px;
+                    padding: 1px 4px 1px 8px; display: inline-flex; gap: 2px; align-items: center; }
+  .sup-card .chip button, .sup-card .sup-head button { min-height: 26px; padding: 0 6px; border: 0; }
   #editor .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   #ed-msg[data-kind="warn"] { color: var(--error); }
   #editToggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
@@ -378,6 +389,7 @@
     </div>
     <div class="row" hidden>
       <select id="ed-support" aria-label="Support type">
+        <option value="custom">As set in Supports (name + DOFs)</option>
         <option value="fixed">Fixed</option>
         <option value="pinned">Pinned</option>
         <option value="roller">Roller (uz)</option>
@@ -389,6 +401,21 @@
     <div class="row">
       <button id="ed-fillCols">Columns at all grid points</button>
       <button id="ed-fillBeams">Beams on this level</button>
+    </div>
+  </details>
+
+  <details open id="ed-supSec">
+    <summary>Supports</summary>
+    <div class="note">One row per support condition: its name, the DOFs it holds (global axes) and its nodes. Edit any of them in place; each change is one undo step.</div>
+    <div id="ed-supList"></div>
+    <div class="sub">Add or change supports</div>
+    <label class="field"><span>Nodes (e.g. N21, N24) — or use the Support tool and tap nodes</span><input id="ed-supNodes" autocomplete="off"></label>
+    <label class="field"><span>Condition name (optional)</span><input id="ed-supName" list="ed-supNames" autocomplete="off" placeholder="e.g. Yoke hinge pin"></label>
+    <datalist id="ed-supNames"></datalist>
+    <div class="dofs"><label class="tog"><input type="checkbox" id="ed-sd-ux"> ux</label><label class="tog"><input type="checkbox" id="ed-sd-uy"> uy</label><label class="tog"><input type="checkbox" id="ed-sd-uz"> uz</label><label class="tog"><input type="checkbox" id="ed-sd-rx"> rx</label><label class="tog"><input type="checkbox" id="ed-sd-ry"> ry</label><label class="tog"><input type="checkbox" id="ed-sd-rz"> rz</label></div>
+    <div class="row">
+      <button data-sp="fixed">Fixed</button><button data-sp="pinned">Pinned</button><button data-sp="roller">Vertical only</button>
+      <button id="ed-supSet" class="primary">Apply to nodes</button>
     </div>
   </details>
 

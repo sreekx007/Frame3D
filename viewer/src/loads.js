@@ -106,9 +106,9 @@ export function createLoadsPage(view, ui, editor, els) {
     fillLoad();
     const mat = Object.values(m.materials ?? {})[0] ?? M.DEFAULT_MATERIAL;
     els.E.value = M.fmt(mat.E / 1e9); els.nu.value = M.fmt(mat.nu);
-    const sup = Object.entries(m.supports ?? {});
+    const sup = M.supportGroups(m);
     els.sup.textContent = sup.length
-      ? sup.map(([n, s]) => `${n}: ${s.fix.join(' ')}`).join(' · ')
+      ? sup.map(g => `${g.name || 'Unnamed'} (${g.fix.join(' ')}): ${g.nodes.join(', ')}`).join(' · ')
       : 'None. Add supports in Edit → Support, or generate the PLET base frame.';
     els.nodeNote.textContent = end
       ? `Default: the bulkhead pipe's outer end, ${end}. Global axes: X along the pipeline (towards the end beam), Z up.`
@@ -220,11 +220,11 @@ export function createLoadsPage(view, ui, editor, els) {
       ['Solved', `${r.dofs} unknowns, ${Object.keys(m.members).length} members, ${ms.toFixed(0)} ms`],
     ].flatMap(([k, v]) => [cell('dt', k), cell('dd', v)]));
 
-    table(els.react, ['Node', 'Fixity', 'Rx kN', 'Ry kN', 'Rz kN', 'Mx kNm', 'My kNm', 'Mz kNm', ''],
+    table(els.react, ['Node', 'Support', 'Fixity', 'Rx kN', 'Ry kN', 'Rz kN', 'Mx kNm', 'My kNm', 'Mz kNm', ''],
       Object.entries(r.reactions).map(([n, v]) => {
         const fix = m.supports[n].fix;
         const uplift = fix.length === 1 && fix[0] === 'uz' && v[2] < -1e-6 * Math.max(1, ...v.map(Math.abs));
-        return [n, fix.join(' '), ...v.map((x, k) => (fix.includes(DOFS[k]) ? f1(kN(x)) : '—')),
+        return [n, m.supports[n].name ?? '', fix.join(' '), ...v.map((x, k) => (fix.includes(DOFS[k]) ? f1(kN(x)) : '—')),
                 uplift ? { text: 'pulls down (uplift)', cls: 'warn' } : ''];
       }));
 

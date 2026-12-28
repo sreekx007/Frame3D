@@ -86,12 +86,12 @@ members:
   PSL8: {i: N14, j: N31, section: RHS200x200x12, entity: SlideConnector}
 
 supports:
-  N18: {fix: [ux, uy, uz]}
-  N19: {fix: [ux, uy, uz]}
-  N21: {fix: [uz]}
-  N24: {fix: [uz]}
-  N27: {fix: [uz]}
-  N30: {fix: [uz]}
+  N18: {fix: [ux, uy, uz], name: "Yoke hinge pin"}
+  N19: {fix: [ux, uy, uz], name: "Yoke hinge pin"}
+  N21: {fix: [uz], name: "Slider bearing"}
+  N24: {fix: [uz], name: "Slider bearing"}
+  N27: {fix: [uz], name: "Slider bearing"}
+  N30: {fix: [uz], name: "Slider bearing"}
 
 # E in Pa. Members without a material use the only one here.
 materials:

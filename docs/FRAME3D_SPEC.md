@@ -761,6 +761,22 @@ defaults on every device they must be written into the template in code.
 **Sections.** RHS, SHS, CHS, I, C, L from the 5.x library, dimensions in
 mm, stored in m. New members use the selected section.
 
+**Supports section.** A panel section of its own. Supports are listed
+as **support conditions**: supports grouped by name and fixity, one card
+each, with the name, the six DOF boxes (global axes) and the nodes as
+chips. Renaming a card or ticking a box changes every node in that
+condition; ✕ on a chip removes one node's support, ✕ on the card all of
+them; Edit loads the condition into the form. The form below takes node
+ids ("N21, N24"), an optional name (suggestions: Yoke hinge pin, Slider
+bearing, Mudmat bearing, Fixed base, and the names in use), DOF boxes
+with Fixed / Pinned / Vertical only shortcuts, and Apply to nodes. The
+Support tool's type list gains **As set in Supports**, its default,
+which applies the form's name and DOFs to each tapped node. A name is
+stored on the support (`supports: N18: {fix: [ux, uy, uz], name: "Yoke
+hinge pin"}`), carried in the bundle, shown on the load case page and in
+the reactions table; the analysis ignores it. Changing a support's
+fixity without giving a name keeps its name.
+
 **History.** Undo and redo over whole models, 200 deep; both buttons sit
 in the panel's top bar beside the message line, which stays in view while
 the panel scrolls. A draft of the
@@ -828,8 +844,8 @@ Supports (default, editable afterwards with Edit → Support):
 
 | Node | Fixity | Represents |
 |---|---|---|
-| Yoke hinge outer ends (2) | ux, uy, uz | the yoke holding the frame at its hinges |
-| Slider mid nodes (4) | uz | the slide connector bearing vertically on the mudmat side |
+| Yoke hinge outer ends (2) | ux, uy, uz, named **Yoke hinge pin** | the yoke holding the frame at its hinges |
+| Slider mid nodes (4) | uz, named **Slider bearing** | the slide connector bearing vertically on the mudmat side |
 
 With these, the frame is stable: the two hinge pins leave only rotation
 about the line joining them, which the four vertical slider supports
@@ -952,6 +968,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| S4 | `viewer/`, viz | Supports section: named support conditions, editable in place (name, DOFs, nodes); form for node lists; Support tool applies the form; names in YAML, bundle (JS and Python), load case page and reactions; PLET supports named | Node test (grouping, group edit, name kept and cleared, empty fixity refused, node lists, YAML, round trip); parity through the regenerated example; driven in Chromium (rename, DOF change, new condition at two nodes, undo, names on the load case page) — **DONE 28 Dec 2026** |
 | S3 | `viewer/` | Stress threshold filter (contour and member table); drafts matched to the open file by content, not title; template defaults versioned (PLET v2) | Driven in Chromium: threshold 25 MPa leaves 12 of 35 members, unticking restores all — **DONE 28 Dec 2026** |
 | S2 | `viewer/` | Load case page: model-and-loads viewer with load arrows; results viewer with stress contour (σvm, σx), colour bar, deflected shape (8.7, 8.7.3) | Node: contour point stress = end stresses at the corners and by hand at root and mid-length; ranges, ramps, ticks; one value per extruded vertex. Driven in Chromium at 1200x900 and 390x844 with element screenshots; contour peak = table peak — **DONE 28 Dec 2026** |
 | S1 | `viewer/`, section, element, solve | Browser linear elastic solver and Python twin (8.7.1, 8.7.2); load case page (8.7); PLET supports at hinge ends and slider mid nodes; RHS with separate flange and web thickness | Closed forms in Node and Python (Timoshenko cantilever in three directions, axial, torsion, propped beam 5P/16 and 3PL/16 to the shear-deformation margin, section properties by hand, unequal RHS); Python = browser on the PLET in two profile sets to 1e-9 (displacements, reactions, end forces, stresses); mechanism, missing material, unknown case, unsupported items refused; page driven in Chromium at desktop and phone size — **DONE 28 Dec 2026** |

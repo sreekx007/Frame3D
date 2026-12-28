@@ -366,16 +366,48 @@ export function fillBeams(model, level, dir, section) {
 // Supports
 // --------------------------------------------------------------------------
 
-export function setSupport(model, nodeIds, fix) {
+// Set the fixity at nodes; an empty fix removes the support. `name` names
+// the support condition ("Yoke hinge pin"): undefined keeps a support's
+// existing name, '' clears it.
+export function setSupport(model, nodeIds, fix, name) {
   const m = clone(model);
   const bad = fix.filter(d => !DOFS.includes(d));
   if (bad.length) throw new Error(`unknown DOF ${bad}`);
   for (const n of nodeIds) {
     if (!(n in m.nodes)) continue;
-    if (fix.length) m.supports[n] = { fix: DOFS.filter(d => fix.includes(d)) };
-    else delete m.supports[n];
+    if (!fix.length) { delete m.supports[n]; continue; }
+    const nm = name === undefined ? m.supports[n]?.name : String(name).trim();
+    m.supports[n] = { fix: DOFS.filter(d => fix.includes(d)), ...(nm ? { name: nm } : {}) };
   }
   return m;
+}
+
+// Support conditions: supports grouped by name and fixity, in the order
+// they first appear. [{name, fix, nodes}] -- what the Supports section
+// lists and edits as one row each.
+export function supportGroups(model) {
+  const groups = new Map();
+  for (const [n, s] of Object.entries(model.supports ?? {})) {
+    const key = `${s.name ?? ''}|${s.fix.join(' ')}`;
+    if (!groups.has(key)) groups.set(key, { name: s.name ?? '', fix: [...s.fix], nodes: [] });
+    groups.get(key).nodes.push(n);
+  }
+  return [...groups.values()];
+}
+
+// Change a whole condition (all its nodes) to a new name and fixity.
+export function editSupportGroup(model, nodes, { name, fix }) {
+  if (!fix.length) return { error: 'a support must hold at least one DOF; remove it with ✕ instead' };
+  return { model: setSupport(model, nodes, fix, name) };
+}
+
+// "N21, N24 N27" -> ['N21', 'N24', 'N27'], checked against the model.
+export function parseNodeList(model, text) {
+  const ids = String(text ?? '').split(/[\s,;]+/).filter(Boolean);
+  if (!ids.length) return { error: 'give one or more node ids, e.g. N21, N24' };
+  const bad = ids.filter(n => !(n in model.nodes));
+  if (bad.length) return { error: `no node ${bad.join(', ')}` };
+  return { nodes: [...new Set(ids)] };
 }
 
 export function supportLevel(model, level, fix) {
@@ -572,8 +604,8 @@ function buildPletBaseFrame(p) {
   }
 
   // Supports: yoke hinge outer ends held in X, Y, Z; slider mid nodes in Z.
-  m = setSupport(m, [findNode(m, [yx, -w - yh, z]), findNode(m, [yx, w + yh, z])], SUPPORT_PRESETS.pinned);
-  m = setSupport(m, mids.map(p => findNode(m, p)), SUPPORT_PRESETS.roller);
+  m = setSupport(m, [findNode(m, [yx, -w - yh, z]), findNode(m, [yx, w + yh, z])], SUPPORT_PRESETS.pinned, 'Yoke hinge pin');
+  m = setSupport(m, mids.map(p => findNode(m, p)), SUPPORT_PRESETS.roller, 'Slider bearing');
   const yo2 = w + hw + sw / 2;
   return setGrid(m, { x: [-out, 0, inn, ...stations], y: [-w - yh, -yo2, -w, 0, w, yo2, w + yh], z: [z] });
 }
@@ -728,7 +760,7 @@ export function toBundle(model) {
              frame: localAxes(a, b), stations: [0, L], ...(e.entity ? { entity: e.entity } : {}) };
   });
   const supports = Object.entries(model.supports).map(([node, s]) =>
-    ({ node, fix: [...s.fix], kind: supportKind(s.fix) }));
+    ({ node, fix: [...s.fix], kind: supportKind(s.fix), ...(s.name ? { name: s.name } : {}) }));
   return {
     frame3d_bundle: 1, kind: 'geometry-preview',
     model: { title: model.title, units: 'SI' },
@@ -756,7 +788,7 @@ export function fromBundle(raw) {
       warnings.push(`${e.id}: has a roll or reference vector, which the editor does not keep yet`);
     }
   }
-  for (const s of raw.supports ?? []) m.supports[s.node] = { fix: [...s.fix] };
+  for (const s of raw.supports ?? []) m.supports[s.node] = { fix: [...s.fix], ...(s.name ? { name: s.name } : {}) };
   if (raw.materials) m.materials = structuredClone(raw.materials);
   if (raw.load_cases) m.load_cases = structuredClone(raw.load_cases);
   const coords = c => Object.values(m.nodes).map(p => p[c]);
