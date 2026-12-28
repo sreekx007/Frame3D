@@ -209,3 +209,27 @@ test('assign section: only the members named', () => {
   assert.equal(m.members.SB2.section, 'RHS600x300x20');
   assert.throws(() => M.assignSection(m, ['SB1'], 'nope'), /not defined/);
 });
+
+test('move node: a yoke hinge root moves its hinge with it; refusals', () => {
+  const m = M.TEMPLATES.plet.build({});            // YH1: N4 (2,-2) -> N10 (2,-2.55)
+  assert.deepEqual(M.freeEnds(m, 'N4'), ['N10']);   // N4 joins SB1, SB2, YH1; only N10 is a free end
+  let r = M.moveNode(m, 'N4', [5, -2, 0], { freeEndsFollow: true });
+  assert.deepEqual(r.moved, ['N4', 'N10']);
+  assert.deepEqual(r.model.nodes.N4, [5, -2, 0]);
+  assert.deepEqual(r.model.nodes.N10, [5, -2.55, 0]);  // same length and direction
+  // Side beam parts follow by label: SB1 now 0 -> 5, SB2 5 -> 8.
+  assert.equal(r.model.members.SB1.j, 'N4'); assert.equal(r.model.members.SB2.i, 'N4');
+  // Without free ends, the tip stays and the hinge goes diagonal.
+  r = M.moveNode(m, 'N4', [5, -2, 0]);
+  assert.deepEqual(r.model.nodes.N10, [2, -2.55, 0]);
+  // Landing on another node is a merge, refused; so is a non-move.
+  assert.match(M.moveNode(m, 'N4', [8, -2, 0]).error, /would land on N5/);
+  assert.match(M.moveNode(m, 'N4', [2, -2, 0]).error, /already there/);
+  assert.match(M.moveNode(m, 'N4', [NaN, 0, 0]).error, /numbers/);
+  assert.match(M.moveNode(m, 'N99', [0, 0, 0]).error, /no node/);
+  // The bulkhead mid node has two free ends (both pipe tips).
+  assert.deepEqual(M.freeEnds(m, 'N2').sort(), ['N8', 'N9']);
+  // Supports follow the node.
+  const s = M.setSupport(m, ['N4'], M.SUPPORT_PRESETS.pinned);
+  assert.deepEqual(M.moveNode(s, 'N4', [3, -2, 0]).model.supports.N4.fix, ['ux', 'uy', 'uz']);
+});

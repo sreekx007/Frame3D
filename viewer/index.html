@@ -115,8 +115,16 @@
   #editor fieldset.secpick { border: 1px solid var(--line-ui); border-radius: 6px; margin: 8px 0; padding: 4px 8px 6px; }
   #editor fieldset.secpick legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
   #editor fieldset.secpick .field.small { margin-right: 4px; }
-  #ed-msg { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 4px; padding: 8px 12px;
-            background: var(--panel); border-bottom: 1px solid var(--line-ui); min-height: 36px; }
+  /* Top of the edit panel: Undo/Redo and the message line stay in view
+     while the panel scrolls. */
+  #ed-top { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 4px; padding: 6px 12px;
+            background: var(--panel); border-bottom: 1px solid var(--line-ui);
+            display: flex; gap: 8px; align-items: flex-start; }
+  #ed-top button { flex: none; }
+  #ed-msg { flex: 1; min-height: 36px; padding-top: 4px; }
+  #editor input[type="checkbox"] { width: auto; min-height: 0; padding: 0; }
+  #editor label.tog { display: inline-flex; gap: 6px; align-items: center; }
+  #editor .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   #ed-msg[data-kind="warn"] { color: var(--error); }
   #editToggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
   button:disabled { opacity: 0.45; cursor: default; }
@@ -168,7 +176,11 @@
 </header>
 
 <aside id="editor" aria-label="Model editor">
-  <div id="ed-msg" role="status">Edit mode.</div>
+  <div id="ed-top">
+    <button id="ed-undo" title="Undo">↶ Undo</button>
+    <button id="ed-redo" title="Redo">↷ Redo</button>
+    <div id="ed-msg" role="status">Edit mode.</div>
+  </div>
   <div class="note" id="ed-counts"></div>
 
   <details open>
@@ -185,6 +197,17 @@
       <button data-tool="support">Support</button>
       <button data-tool="split">Split</button>
       <button data-tool="assign">Assign section</button>
+      <button data-tool="move">Move node</button>
+    </div>
+    <div class="row" hidden id="ed-moveRow">
+      <div style="width:100%"><b id="ed-moveNode">No node selected</b></div>
+      <div class="xyz" style="width:100%">
+        <label class="field"><span>X (m)</span><input id="ed-mx" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Y (m)</span><input id="ed-my" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Z (m)</span><input id="ed-mz" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <label class="tog"><input type="checkbox" id="ed-mfree" checked> Free ends move with it</label>
+      <button id="ed-mgo" disabled>Move</button>
     </div>
     <div class="row" hidden>
       <select id="ed-splitMode" aria-label="Split how">
@@ -259,8 +282,6 @@
     <summary>Model</summary>
     <label class="field"><span>Title</span><input id="ed-title" autocomplete="off"></label>
     <div class="row">
-      <button id="ed-undo">Undo</button>
-      <button id="ed-redo">Redo</button>
       <button id="ed-renumber">Renumber</button>
       <button id="ed-clear">Clear</button>
     </div>

@@ -106,6 +106,7 @@ def test_plet_split_parity():
       m = M.splitMember(m, 'EB1', 1.25).model;
       m = M.withSection(m, M.sectionFromMM('CHS', {{ D: 406, t: 12 }}));
       m = M.assignSection(m, ['SB5'], 'CHS406x12');
+      m = M.moveNode(m, 'N4', [5.3, -2, 0], {{ freeEndsFollow: true }}).model;
       process.stdout.write(JSON.stringify({{ yaml: M.toYAML(m), bundle: M.toBundle(m) }}));
     """
     r = subprocess.run(['node', '--input-type=module', '-e', code],

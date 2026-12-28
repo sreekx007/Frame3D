@@ -720,10 +720,23 @@ end are refused. Assign section: tap a member to give it the selected
 section. Add member snaps to grid points **and** to existing nodes on the
 working plane, so new members can join split nodes off the grid.
 
+**Move node.** Tap a node to pick it (it is marked), then tap a grid point
+or node of the working plane to move it there, or type X, Y, Z and tap
+Move. Members and the support follow, since they refer to the node by
+label. With **Free ends move with it** (on by default), the node's free
+ends -- nodes joined only to it, such as a yoke hinge tip or bulkhead pipe
+end -- move by the same offset, so a stub keeps its length and direction:
+moving a yoke hinge root along the side beam moves the whole hinge and
+keeps every later edit, where regenerating the template would not. A
+move that would put any moved node on another node is refused (that is a
+merge). Grid lines stay drawing guides: changing the grid moves no node.
+
 **Sections.** RHS, SHS, CHS, I, C, L from the 5.x library, dimensions in
 mm, stored in m. New members use the selected section.
 
-**History.** Undo and redo over whole models, 200 deep. A draft of the
+**History.** Undo and redo over whole models, 200 deep; both buttons sit
+in the panel's top bar beside the message line, which stays in view while
+the panel scrolls. A draft of the
 current model is kept in the browser's local storage and restored on
 re-entry; it is not the saved copy (D17).
 
@@ -799,6 +812,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| E6 | `viewer/` | Move node tool with free ends following; Undo/Redo in the panel's top bar | Node tests (hinge root moves its tip; tip stays when unticked; merge, no-op and bad input refused; supports follow); parity after a move; driven at desktop and phone size — **DONE 28 Dec 2026** |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |
 | F10 | — | Validation report | V11, V12 recorded |

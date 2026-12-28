@@ -188,6 +188,41 @@ export function splitEqual(model, id, n) {
   return { model: m, nodes: made };
 }
 
+// Nodes joined to `id` by a member and to nothing else: the free ends of
+// stubs such as a yoke hinge or a bulkhead pipe.
+export function freeEnds(model, id) {
+  const deg = {};
+  for (const e of Object.values(model.members)) for (const n of [e.i, e.j]) deg[n] = (deg[n] ?? 0) + 1;
+  const out = [];
+  for (const e of Object.values(model.members)) {
+    const other = e.i === id ? e.j : e.j === id ? e.i : null;
+    if (other && deg[other] === 1) out.push(other);
+  }
+  return out;
+}
+
+// Move node `id` to point p. Members and the support follow, since they
+// refer to the node by label. With opts.freeEndsFollow, the node's free
+// ends (freeEnds above) move by the same offset, so a stub keeps its
+// length and direction: moving a yoke hinge's root moves the whole hinge.
+// Refused if any moved node would land on another node (that is a merge,
+// not a move) -- which also rules out a zero-length member.
+export function moveNode(model, id, p, opts = {}) {
+  if (!(id in model.nodes)) return { model, error: `no node ${id}` };
+  if (!(p.length === 3 && p.every(Number.isFinite))) return { model, error: 'X, Y and Z must be numbers' };
+  const from = model.nodes[id], d = p.map((c, k) => c - from[k]);
+  if (d.every(c => Math.abs(c) < 1e-9)) return { model, error: `${id} is already there` };
+  const moving = [id, ...(opts.freeEndsFollow ? freeEnds(model, id) : [])];
+  const target = Object.fromEntries(moving.map(n => [n, snapP(model.nodes[n].map((c, k) => c + d[k]))]));
+  for (const [n, q] of Object.entries(target)) {
+    const hit = Object.keys(model.nodes).find(o => !(o in target) && samePoint(model.nodes[o], q));
+    if (hit) return { model, error: `${n} would land on ${hit}; delete or move ${hit} first` };
+  }
+  const m = clone(model);
+  for (const [n, q] of Object.entries(target)) m.nodes[n] = q;
+  return { model: m, moved: moving };
+}
+
 export function assignSection(model, ids, section) {
   if (!(section in model.sections)) throw new Error(`section ${section} is not defined`);
   const m = clone(model);

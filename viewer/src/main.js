@@ -41,7 +41,8 @@ let currentRaw = null;
 const ids = ['msg', 'planeAt', 'section', 'support', 'tpl', 'tplFields', 'tplGo', 'tplNote',
   'gx', 'gy', 'gz', 'gx0', 'gy0', 'gz0', 'gridGo', 'fillCols', 'fillBeams', 'supBase',
   'secShape', 'secDims', 'secId', 'secAdd', 'title', 'undo', 'redo', 'renumber', 'clear',
-  'copy', 'download', 'yaml', 'counts', 'splitMode', 'splitAt'];
+  'copy', 'download', 'yaml', 'counts', 'splitMode', 'splitAt',
+  'moveRow', 'moveNode', 'mx', 'my', 'mz', 'mfree', 'mgo'];
 const editor = createEditor(view, ui, {
   canvas: $('view'),
   toggle: $('editToggle'),

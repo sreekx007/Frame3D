@@ -26,6 +26,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   let plane = { view: 'plan', at: 0 };
   let tool = 'add';
   let first = null;               // pending start point of a member
+  let picked = null;              // Move node: the selected node's label
   let active = false;
 
   const $ = id => document.getElementById(id);
@@ -100,8 +101,9 @@ export function createEditor(view, ui, els, getBundleRaw) {
     const points = new THREE.Points(pg, ptMat);
     points.renderOrder = 21;
     view.overlay.add(points);
-    if (first) {
-      const fg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...first)]);
+    const mark = first ?? (picked && model().nodes[picked]);
+    if (mark) {
+      const fg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...mark)]);
       const f = new THREE.Points(fg, firstMat);
       f.renderOrder = 22;
       view.overlay.add(f);
@@ -179,6 +181,19 @@ export function createEditor(view, ui, els, getBundleRaw) {
     } else if (tool === 'delete') {
       const id = memberAt(e);
       if (id) commit(M.removeMembers(model(), [id]), `Deleted ${id}.`);
+    } else if (tool === 'move') {
+      // First tap picks a node; with one picked, a tap on a grid point or
+      // node of the working plane moves it there, a tap on the picked node
+      // or empty space lets go. Typed X/Y/Z + Move does the same exactly.
+      if (!picked) {
+        const ids = Object.keys(model().nodes);
+        const p = nearest(ids.map(n => model().nodes[n]), e);
+        pick(p ? M.findNode(model(), p) : null);
+        return;
+      }
+      const p = nearest(drawPoints(), e);
+      if (!p || M.findNode(model(), p) === picked) { pick(null); say('Let go.'); return; }
+      doMove(p);
     } else if (tool === 'support') {
       const ids = Object.keys(model().nodes);
       const p = nearest(ids.map(n => model().nodes[n]), e);
@@ -190,6 +205,30 @@ export function createEditor(view, ui, els, getBundleRaw) {
   }
 
   const fmtP = p => `(${p.map(M.fmt).join(', ')})`;
+
+  function pick(n) {
+    picked = n;
+    const p = n && model().nodes[n];
+    els.moveNode.textContent = n ? `${n} at ${fmtP(p)}` : 'No node selected';
+    [els.mx.value, els.my.value, els.mz.value] = p ? p.map(M.fmt) : ['', '', ''];
+    els.mgo.disabled = !n;
+    if (n) {
+      const free = M.freeEnds(model(), n);
+      say(`${n} picked. Tap where it goes on the working plane, or type X, Y, Z and tap Move.` +
+          (free.length ? ` Free ends ${free.join(', ')} move with it unless you untick the box.` : ''));
+    }
+    drawOverlay(); ui.requestRender();
+  }
+
+  function doMove(p) {
+    const n = picked;
+    const r = M.moveNode(model(), n, p, { freeEndsFollow: els.mfree.checked });
+    if (r.error) { say(r.error, 'warn'); return; }
+    const others = r.moved.filter(x => x !== n);
+    commit(r.model, `${n} moved to ${fmtP(r.model.nodes[n])}` +
+      (others.length ? `, with ${others.join(', ')}.` : '.') + ' Undo puts it back.');
+    pick(null);
+  }
   const fmtLen = L => `${M.fmt(Math.round(L * 1000) / 1000)} m`;
 
   let down = null;
@@ -217,6 +256,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
     for (const b of els.tools) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     els.support.closest('.row').hidden = tool !== 'support';
     els.splitMode.closest('.row').hidden = tool !== 'split';
+    els.moveRow.hidden = tool !== 'move';
+    if (picked && !(picked in m.nodes)) pick(null);
     els.splitAt.disabled = els.splitMode.value === 'mid';
 
     const secIds = Object.keys(m.sections);
@@ -349,12 +390,13 @@ export function createEditor(view, ui, els, getBundleRaw) {
     plane.at = Number(els.planeAt.value); first = null; drawOverlay(); ui.requestRender();
   });
   for (const b of els.tools) b.addEventListener('click', () => {
-    tool = b.dataset.tool; first = null; refreshPanel(); drawOverlay(); ui.requestRender();
+    tool = b.dataset.tool; first = null; picked = null; refreshPanel(); pick(null);
     say({ add: 'Tap a grid point, then the next. Tap empty space to stop.',
           delete: 'Tap a member to delete it.',
           support: 'Choose a support type, then tap nodes.',
           split: 'Choose how to split, then tap a member. Distances are from its first node (shown when you tap it outside Edit).',
-          assign: 'Pick the section above, then tap members to give them that section.' }[tool]);
+          assign: 'Pick the section above, then tap members to give them that section.',
+          move: 'Tap the node to move.' }[tool]);
   });
 
   els.fillCols.addEventListener('click', guard(() => {
@@ -372,6 +414,10 @@ export function createEditor(view, ui, els, getBundleRaw) {
     commit(M.supportLevel(model(), lv, fix), `All nodes on Z = ${M.fmt(lv)} m: ${els.support.value}.`);
   }));
 
+  els.mgo.addEventListener('click', guard(() => {
+    if (!picked) return;
+    doMove([num(els.mx.value, 'X'), num(els.my.value, 'Y'), num(els.mz.value, 'Z')]);
+  }));
   els.splitMode.addEventListener('change', () => {
     els.splitAt.value = { mid: '', at: '1', parts: '2' }[els.splitMode.value];
     refreshPanel();
