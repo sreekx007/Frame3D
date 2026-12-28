@@ -175,6 +175,9 @@ test('PLET base frame: members, entities, connectivity worked by hand', () => {
   assert.deepEqual(sup, { '4,-2.55,0': 'ux uy uz', '4,2.55,0': 'ux uy uz',
     '2,-2.25,0': 'uz', '6,-2.25,0': 'uz', '2,2.25,0': 'uz', '6,2.25,0': 'uz' });
   assert.equal(M.bulkheadPipeEnd(m), M.findNode(m, [-1, 0, 0]));
+  // Saved defaults from before the slider beams carry no version (1) and
+  // are not offered for this one (editor.js).
+  assert.equal(M.TEMPLATES.plet.version, 2);
 });
 
 test('load case: set a nodal load, replace it, keep others; YAML and bundle carry it', () => {

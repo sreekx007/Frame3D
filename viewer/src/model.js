@@ -424,6 +424,10 @@ export const TEMPLATES = {
   },
   plet: {
     label: 'PLET base frame',
+    // Bumped when the template's fields change meaning, so values a
+    // browser saved for the old one are not offered (editor.js).
+    // 2: slider beams (four, in halves) and supports.
+    version: 2,
     // Section fields: {section: default in mm, shapes: allowed}. Example
     // sizes are placeholders, not a design.
     fields: [

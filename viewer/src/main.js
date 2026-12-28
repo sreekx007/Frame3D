@@ -76,7 +76,7 @@ function miniViewer(root) {
 }
 const lpIds = ['back', 'name', 'node', 'nodeNote', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz', 'E', 'nu', 'sup',
   'save', 'run', 'msg', 'results', 'summary', 'showDef', 'scale', 'view', 'react', 'mem',
-  'contour', 'rdef', 'cbar', 'cticks', 'cnote'];
+  'contour', 'rdef', 'cbar', 'cticks', 'cnote', 'thrOn', 'thr'];
 const loads = createLoadsPage(view, ui, editor, {
   page: $('loads'), open: $('loadsOpen'), solid: document.querySelector('header [data-layer="solid"]'),
   modelViewer: miniViewer($('lp-mv')), resultViewer: miniViewer($('lp-rv')),

@@ -291,6 +291,11 @@
         </select>
         <label class="tog"><input type="checkbox" id="lp-rdef"> Deflected shape</label>
       </div>
+      <div class="row">
+        <label class="tog"><input type="checkbox" id="lp-thrOn"> Show only stresses above</label>
+        <input id="lp-thr" inputmode="decimal" autocomplete="off" aria-label="Stress threshold MPa" style="width:90px">
+        <span class="note" style="margin:0">MPa — below it: grey on the model, left out of the member table</span>
+      </div>
     <div class="lp-viewer" id="lp-rv">
       <div class="lp-vbar">
         <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button>

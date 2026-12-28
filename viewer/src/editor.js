@@ -22,8 +22,19 @@ const dimLabel = k => `${DIM_LABEL[k] ?? k} (mm)`;
 import { parseBundle } from './bundle.js';
 
 const SNAP_PX = 28;
-// v2: {source, model}. A v1 draft (a bare model) is simply not read.
-const DRAFT_KEY = 'frame3d.editor.draft.v2';
+// v3: {source, model}, source = the open file's title plus a fingerprint
+// of its contents, so a draft made from an older copy of a file with the
+// same title (the PLET example before its slider beams) is not restored
+// over the new one. v2 drafts (title only) are simply not read.
+const DRAFT_KEY = 'frame3d.editor.draft.v3';
+// FNV-1a over the bundle's JSON: cheap, and only ever compared for equality.
+function fingerprint(raw) {
+  if (!raw) return null;
+  const text = JSON.stringify(raw);
+  let h = 0x811c9dc5;
+  for (let k = 0; k < text.length; k++) { h ^= text.charCodeAt(k); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `${raw.model?.title ?? ''}#${h.toString(16)}`;
+}
 // This browser's remembered choices: template field values (last
 // generated, in the form's own units) and a library of sections the user
 // has added or changed. {templates: {key: {field: value}}, sections: {id: {shape, dims in m}}}
@@ -44,7 +55,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   // A per-browser convenience so a phone that reloads the page does not
   // lose a half-drawn model. Never the saved copy: that is the YAML.
   function saveDraft() {
-    const source = getBundleRaw()?.model?.title ?? null;
+    const source = fingerprint(getBundleRaw());
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ source, model: model() })); } catch { /* private mode */ }
   }
   function loadDraft() {
@@ -318,7 +329,11 @@ export function createEditor(view, ui, els, getBundleRaw) {
   // Template fields follow the template choice.
   function showTemplateFields() {
     const t = M.TEMPLATES[els.tpl.value];
-    const saved = loadPrefs().templates[els.tpl.value] ?? {};
+    // Values saved for an older version of the template (e.g. the PLET
+    // frame before its slider beams, whose 2 m hinge position no longer
+    // fits) are not offered; the built-in defaults are.
+    const t0 = M.TEMPLATES[els.tpl.value], s0 = loadPrefs().templates[els.tpl.value];
+    const saved = s0 && (s0.__v ?? 1) === (t0?.version ?? 1) ? s0 : {};
     els.tplReset.disabled = !Object.keys(saved).length;
     els.tplFields.replaceChildren(...t.fields.map(([k, label, def0]) => {
       const def = typeof def0 === 'object'
@@ -468,7 +483,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
     // Generated without error: these values become this template's
     // defaults in this browser.
     const prefs = loadPrefs();
-    prefs.templates[els.tpl.value] = Object.fromEntries(t.fields.map(([k, , def]) => [k, formValue(k, def)]));
+    prefs.templates[els.tpl.value] = { __v: t.version ?? 1,
+      ...Object.fromEntries(t.fields.map(([k, , def]) => [k, formValue(k, def)])) };
     savePrefs(prefs);
     els.tplReset.disabled = false;
     commit(m, `${t.label}: ${Object.keys(m.members).length} members. Values saved as defaults; Undo restores the previous model.`);
@@ -640,10 +656,11 @@ export function createEditor(view, ui, els, getBundleRaw) {
     if (!hist) {
       // Start from the draft only if it was made from the file now open;
       // otherwise the file the user picked wins (an old draft used to hide
-      // a newly picked example). The draft records its source title.
+      // a newly picked example, or a newer copy of the same file). The draft
+      // records its source's title and content fingerprint.
       const draft = loadDraft();
       const raw = getBundleRaw();
-      const source = raw?.model?.title ?? null;
+      const source = fingerprint(raw);
       let start = M.emptyModel(), note = 'New model. Start from a template, or set the grid and draw.';
       if (draft && draft.source === source && draft.model) {
         start = draft.model; note = 'Restored your last draft from this browser.';

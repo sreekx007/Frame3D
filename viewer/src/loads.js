@@ -18,6 +18,9 @@ import { parseBundle } from './bundle.js';
 // Stations along each member for the contour: the stress is linear in s
 // for sigma_x, so these only smooth von Mises where torsion and bending mix.
 const CONTOUR_STATIONS = 12;
+// Colour for stress under the threshold: neutral, so what is left in
+// colour is only what exceeds it.
+const BELOW = [0.70, 0.72, 0.76];
 
 const kN = v => v / 1e3, MPa = v => v / 1e6;
 const f1 = v => (Math.abs(v) < 5e-4 ? '0' : v.toFixed(Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2));
@@ -61,14 +64,22 @@ export function createLoadsPage(view, ui, editor, els) {
       for (const s of mb.stations) for (const loop of loops) for (const [y, z] of loop) samples.push(at(mb.id, s, y, z));
     }
     const range = contourRange(samples, info.diverging), col = ramp(info.diverging);
-    const colour = (id, s, y, z) => col((at(id, s, y, z) - range[0]) / (range[1] - range[0]));
+    const thr = threshold();
+    const colour = (id, s, y, z) => {
+      const v = at(id, s, y, z);
+      return thr != null && Math.abs(v) < thr ? BELOW : col((v - range[0]) / (range[1] - range[0]));
+    };
     rv.ui.load(b, { keepCamera: !fit, colour });
     rv.view.setResultLines(els.rdef.checked ? deflectedLines(m, result, Number(els.scale.value) || scale) : null);
     els.cbar.style.background = rampCSS(info.diverging);
     els.cticks.replaceChildren(...ticks(range).map(v => { const d = document.createElement('span'); d.textContent = f1(MPa(v)); return d; }));
     const peak = info.diverging ? `largest tension ${f1(MPa(Math.max(...samples)))} MPa, compression ${f1(MPa(-Math.min(...samples)))} MPa`
                                 : `peak ${f1(MPa(Math.max(...samples)))} MPa`;
-    els.cnote.textContent = `${info.label}, MPa: ${peak}. Beam theory on the true section outline; drawn on the undeformed shape.`;
+    const over = thr == null ? '' : (() => {
+      const n = result.members.filter(x => memberPeak(x, kind) >= thr).length;
+      return ` Showing only |stress| ≥ ${M.fmt(MPa(thr))} MPa: ${n} of ${result.members.length} members reach it.`;
+    })();
+    els.cnote.textContent = `${info.label}, MPa: ${peak}.${over} Beam theory on the true section outline; drawn on the undeformed shape.`;
     rv.ui.requestRender();
   }
 
@@ -173,6 +184,28 @@ export function createLoadsPage(view, ui, editor, els) {
     }
   }
 
+  // Threshold in Pa, or null when off or blank.
+  function threshold() {
+    if (!els.thrOn.checked) return null;
+    const v = Number(String(els.thr.value).trim());
+    return String(els.thr.value).trim() && Number.isFinite(v) ? Math.abs(v) * 1e6 : null;
+  }
+  // A member's largest value of the contour quantity (ends hold the extremes).
+  const memberPeak = (x, kind) => (kind === 'sx' ? x.worst.sigma : x.worst.vm);
+
+  function renderMembers() {
+    const thr = threshold(), kind = els.contour.value;
+    const rows = [...result.members].sort((a, b) => b.worst.vm - a.worst.vm)
+      .filter(x => thr == null || memberPeak(x, kind) >= thr);
+    table(els.mem, ['Member', 'Part', 'Section', 'End', 'N kN', 'Vy kN', 'Vz kN', 'T kNm', 'My kNm', 'Mz kNm', 'σ MPa', 'τ MPa', 'σvm MPa'],
+      rows.map(x => {
+        const e = x.ends[x.worst.end];
+        return [x.id, x.entity ?? '', x.section, x.worst.end, ...['N', 'Vy', 'Vz', 'T', 'My', 'Mz'].map(k => f1(kN(e[k]))),
+                f1(MPa(x.worst.sigma)), f1(MPa(x.worst.tau)), { text: f1(MPa(x.worst.vm)), cls: 'strong' }];
+      }));
+    if (thr != null && !rows.length) table(els.mem, ['No member reaches the threshold'], []);
+  }
+
   function show(m, r, ms) {
     const at = els.node.value, d = r.displacements[at];
     const worst = [...r.members].sort((a, b) => b.worst.vm - a.worst.vm);
@@ -195,12 +228,7 @@ export function createLoadsPage(view, ui, editor, els) {
                 uplift ? { text: 'pulls down (uplift)', cls: 'warn' } : ''];
       }));
 
-    table(els.mem, ['Member', 'Part', 'Section', 'End', 'N kN', 'Vy kN', 'Vz kN', 'T kNm', 'My kNm', 'Mz kNm', 'σ MPa', 'τ MPa', 'σvm MPa'],
-      worst.map(x => {
-        const e = x.ends[x.worst.end];
-        return [x.id, x.entity ?? '', x.section, x.worst.end, ...['N', 'Vy', 'Vz', 'T', 'My', 'Mz'].map(k => f1(kN(e[k]))),
-                f1(MPa(x.worst.sigma)), f1(MPa(x.worst.tau)), { text: f1(MPa(x.worst.vm)), cls: 'strong' }];
-      }));
+    renderMembers();
     els.results.hidden = false;
     say(`Analysis done: ${r.case}.`);
   }
@@ -227,7 +255,14 @@ export function createLoadsPage(view, ui, editor, els) {
   els.node.addEventListener('change', () => { fillLoad(); redrawLoads(); });
   els.name.addEventListener('change', () => { fillLoad(); redrawLoads(); });
   for (const k of ['Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz']) els[k].addEventListener('input', redrawLoads);
-  els.contour.addEventListener('change', () => drawResults());
+  els.contour.addEventListener('change', () => { drawResults(); renderMembers(); });
+  const thrChanged = () => { if (result) { drawResults(); renderMembers(); } };
+  els.thrOn.addEventListener('change', thrChanged);
+  els.thr.addEventListener('change', thrChanged);
+  els.thr.addEventListener('input', () => {
+    if (String(els.thr.value).trim() && !els.thrOn.checked) els.thrOn.checked = true;
+    thrChanged();
+  });
   els.rdef.addEventListener('change', () => drawResults());
   els.save.addEventListener('click', guard(save));
   els.run.addEventListener('click', guard(run));

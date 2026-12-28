@@ -765,7 +765,12 @@ mm, stored in m. New members use the selected section.
 in the panel's top bar beside the message line, which stays in view while
 the panel scrolls. A draft of the
 current model is kept in the browser's local storage and restored on
-re-entry; it is not the saved copy (D17).
+re-entry; it is not the saved copy (D17). The draft records the open
+file's title and a fingerprint of its contents, and is restored only
+for that exact file: a draft made from an older copy of a file with the
+same title (the PLET example before its slider beams) is not restored
+over the new one. Remembered template values carry the template's
+version and are not offered for a newer one.
 
 **Output.** The YAML pane always shows the current model file. Copy YAML
 uses the clipboard and falls back to selecting the text; Download YAML
@@ -858,6 +863,10 @@ in the draft and written in the YAML.
 Below the summary, a **results viewer** shows the **stress contour** on
 the true section surfaces (8.7.3), with a colour bar in MPa, a choice of
 von Mises σvm or normal stress σx, and the deflected shape on request.
+**Show only stresses above … MPa** greys every point whose |value| is
+under the threshold (on the model) and leaves members whose peak is
+under it out of the member table; the note under the colour bar says how
+many members reach it. The colour bar keeps the full range.
 Both page viewers are separate scenes on their own canvases, made from
 the same scene.js and ui.js as the main viewer.
 
@@ -943,6 +952,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| S3 | `viewer/` | Stress threshold filter (contour and member table); drafts matched to the open file by content, not title; template defaults versioned (PLET v2) | Driven in Chromium: threshold 25 MPa leaves 12 of 35 members, unticking restores all — **DONE 28 Dec 2026** |
 | S2 | `viewer/` | Load case page: model-and-loads viewer with load arrows; results viewer with stress contour (σvm, σx), colour bar, deflected shape (8.7, 8.7.3) | Node: contour point stress = end stresses at the corners and by hand at root and mid-length; ranges, ramps, ticks; one value per extruded vertex. Driven in Chromium at 1200x900 and 390x844 with element screenshots; contour peak = table peak — **DONE 28 Dec 2026** |
 | S1 | `viewer/`, section, element, solve | Browser linear elastic solver and Python twin (8.7.1, 8.7.2); load case page (8.7); PLET supports at hinge ends and slider mid nodes; RHS with separate flange and web thickness | Closed forms in Node and Python (Timoshenko cantilever in three directions, axial, torsion, propped beam 5P/16 and 3PL/16 to the shear-deformation margin, section properties by hand, unequal RHS); Python = browser on the PLET in two profile sets to 1e-9 (displacements, reactions, end forces, stresses); mechanism, missing material, unknown case, unsupported items refused; page driven in Chromium at desktop and phone size — **DONE 28 Dec 2026** |
 | E8 | `viewer/` | PLET: four slider beams (PSC), one each side of each yoke hinge, linked to split side beams | Node tests (31 members, 27 nodes, slider and link geometry by hand, every link on a side beam node, parameters move them, sliders past either end refused); parity of a split, reassigned and moved PLET — **DONE 28 Dec 2026** |
