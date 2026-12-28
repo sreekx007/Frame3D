@@ -198,6 +198,11 @@ export function createEditor(view, ui, els, getBundleRaw) {
       if (!p) return;
       const n = M.findNode(model(), p), r = M.removeNode(model(), n);
       if (r.error) say(r.error, 'warn'); else commit(r.model, `Deleted ${n}.`);
+    } else if (tool === 'node' && els.nmode.value === 'rel') {
+      // Relative: a tap picks the base node; Add places the new one.
+      const ids = Object.keys(model().nodes);
+      const p = nearest(ids.map(n => model().nodes[n]), e);
+      pick(p ? M.findNode(model(), p) : null, 'rel');
     } else if (tool === 'node') {
       const p = nearest(M.planePoints(model().grid, plane), e);
       if (!p) return;
@@ -229,9 +234,11 @@ export function createEditor(view, ui, els, getBundleRaw) {
 
   const fmtP = p => `(${p.map(M.fmt).join(', ')})`;
 
-  function pick(n) {
+  function pick(n, why = 'move') {
     picked = n;
     const p = n && model().nodes[n];
+    if (why === 'rel') { showNodeMode(); drawOverlay(); ui.requestRender();
+      if (n) say(`${n} at ${fmtP(p)} is the base. Type dX, dY, dZ and tap Add.`); return; }
     els.moveNode.textContent = n ? `${n} at ${fmtP(p)}` : 'No node selected';
     [els.mx.value, els.my.value, els.mz.value] = p ? p.map(M.fmt) : ['', '', ''];
     els.mgo.disabled = !n;
@@ -281,6 +288,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
     els.splitMode.closest('.row').hidden = tool !== 'split';
     els.moveRow.hidden = tool !== 'move';
     els.nodeRow.hidden = tool !== 'node';
+    if (tool === 'node') showNodeMode();
     refreshSectionPick();
     if (picked && !(picked in m.nodes)) pick(null);
     els.splitAt.disabled = els.splitMode.value === 'mid';
@@ -502,7 +510,37 @@ export function createEditor(view, ui, els, getBundleRaw) {
     commit(M.supportLevel(model(), lv, fix), `All nodes on Z = ${M.fmt(lv)} m: ${els.support.value}.`);
   }));
 
+  // Add node mode: labels, note and options follow At a point / Relative.
+  function showNodeMode() {
+    const rel = els.nmode.value === 'rel';
+    [els.nxl.textContent, els.nyl.textContent, els.nzl.textContent] =
+      rel ? ['dX (m)', 'dY (m)', 'dZ (m)'] : ['X (m)', 'Y (m)', 'Z (m)'];
+    els.njoinl.hidden = els.nnextl.hidden = !rel;
+    els.nnote.textContent = rel
+      ? (picked ? `Base ${picked} at ${fmtP(model().nodes[picked])}. Offsets in metres, along global X, Y, Z.`
+                : 'Tap the base node, then type the offset and tap Add.')
+      : 'Tap a grid point on the working plane, or type a point and tap Add.';
+    els.ngo.disabled = rel && !picked;
+  }
+  els.nmode.addEventListener('change', () => {
+    picked = null; els.nx.value = els.ny.value = els.nz.value = '';
+    showNodeMode(); drawOverlay(); ui.requestRender();
+  });
+
   els.ngo.addEventListener('click', guard(() => {
+    if (els.nmode.value === 'rel') {
+      const base = picked;
+      const d = [num(els.nx.value || 0, 'dX'), num(els.ny.value || 0, 'dY'), num(els.nz.value || 0, 'dZ')];
+      const r = M.addNodeRelative(model(), base, d, els.njoin.checked ? { member: els.section.value } : {});
+      if (r.error) { say(r.error, 'warn'); return; }
+      const msg = `Added ${r.id} at ${fmtP(r.model.nodes[r.id])}, offset (${d.map(M.fmt).join(', ')}) from ${base}` +
+        (r.member ? `, joined by ${r.member}.` : '.');
+      commit(r.model);
+      const next = els.nnext.checked ? r.id : base;
+      pick(next, 'rel');
+      say(`${msg} Base: ${next}.`);
+      return;
+    }
     const p = [num(els.nx.value, 'X'), num(els.ny.value, 'Y'), num(els.nz.value, 'Z')];
     const r = M.addNode(model(), p);
     if (r.error) { say(r.error, 'warn'); return; }

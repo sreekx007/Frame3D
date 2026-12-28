@@ -201,12 +201,18 @@
       <button data-tool="node">Add node</button>
     </div>
     <div class="row" hidden id="ed-nodeRow">
-      <div class="note" style="width:100%">Tap a grid point on the working plane, or type a point and tap Add.</div>
+      <select id="ed-nmode" aria-label="Add node how">
+        <option value="abs">At a point</option>
+        <option value="rel">Relative to a node</option>
+      </select>
+      <div class="note" style="width:100%" id="ed-nnote">Tap a grid point on the working plane, or type a point and tap Add.</div>
       <div class="xyz" style="width:100%">
-        <label class="field"><span>X (m)</span><input id="ed-nx" inputmode="decimal" autocomplete="off"></label>
-        <label class="field"><span>Y (m)</span><input id="ed-ny" inputmode="decimal" autocomplete="off"></label>
-        <label class="field"><span>Z (m)</span><input id="ed-nz" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span id="ed-nxl">X (m)</span><input id="ed-nx" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span id="ed-nyl">Y (m)</span><input id="ed-ny" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span id="ed-nzl">Z (m)</span><input id="ed-nz" inputmode="decimal" autocomplete="off"></label>
       </div>
+      <label class="tog" id="ed-njoinl" hidden><input type="checkbox" id="ed-njoin"> Join with a member (section above)</label>
+      <label class="tog" id="ed-nnextl" hidden><input type="checkbox" id="ed-nnext"> Then work from the new node</label>
       <button id="ed-ngo">Add</button>
     </div>
     <div class="row" hidden id="ed-moveRow">

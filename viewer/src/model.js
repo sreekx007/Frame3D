@@ -259,6 +259,23 @@ export function addNode(model, p) {
   return { model: m, id };
 }
 
+// Add a node at an offset d = [dX, dY, dZ] from node `base`. With
+// opts.member (a section id) a member joins base to the new point; if a
+// node is already there, the member joins that node instead of refusing.
+export function addNodeRelative(model, base, d, opts = {}) {
+  if (!(base in model.nodes)) return { model, error: `no node ${base}` };
+  if (!(d.length === 3 && d.every(Number.isFinite))) return { model, error: 'dX, dY and dZ must be numbers' };
+  if (d.every(c => Math.abs(c) < 1e-9)) return { model, error: 'the offset is zero' };
+  const p = model.nodes[base].map((c, k) => c + d[k]);
+  if (opts.member) {
+    const r = addMember(model, model.nodes[base], p, opts.member, { entity: opts.entity });
+    if (r.error) return r;
+    const e = r.model.members[r.id];
+    return { model: r.model, id: e.i === base ? e.j : e.i, member: r.id };
+  }
+  return addNode(model, p);
+}
+
 // Delete a node that no member uses (with its support).
 export function removeNode(model, id) {
   if (!(id in model.nodes)) return { model, error: `no node ${id}` };

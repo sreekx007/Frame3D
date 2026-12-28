@@ -43,7 +43,7 @@ const ids = ['msg', 'planeAt', 'section', 'support', 'tpl', 'tplFields', 'tplGo'
   'secShape', 'secDims', 'secId', 'secAdd', 'title', 'undo', 'redo', 'renumber', 'clear',
   'copy', 'download', 'yaml', 'counts', 'splitMode', 'splitAt',
   'moveRow', 'moveNode', 'mx', 'my', 'mz', 'mfree', 'mgo',
-  'nodeRow', 'nx', 'ny', 'nz', 'ngo', 'secPick', 'secUse', 'secSave', 'secDel', 'tplReset'];
+  'nodeRow', 'nx', 'ny', 'nz', 'ngo', 'nmode', 'nnote', 'nxl', 'nyl', 'nzl', 'njoin', 'njoinl', 'nnext', 'nnextl', 'secPick', 'secUse', 'secSave', 'secDel', 'tplReset'];
 const editor = createEditor(view, ui, {
   canvas: $('view'),
   toggle: $('editToggle'),

@@ -733,7 +733,11 @@ merge). Grid lines stay drawing guides: changing the grid moves no node.
 
 **Add node.** Tap grid points of the working plane, or type X, Y, Z and
 tap Add. The node stands alone until a member is drawn to it (Add member
-snaps to it). Deleting a member removes only that member's own end nodes
+snaps to it). **Relative to a node**: tap a base node, type dX, dY, dZ
+(global axes, m) and tap Add; optionally join base and new node with a
+member of the selected section (if a node is already at that point the
+member joins it), and optionally make the new node the next base, so a
+path can be laid out offset by offset. Deleting a member removes only that member's own end nodes
 when nothing else uses them, so a node added on its own stays; Delete on a
 node no member uses removes it.
 
@@ -834,7 +838,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
-| E7 | `viewer/` | Add node; section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |
+| E7 | `viewer/` | Add node (at a point, or relative to a node with optional member); section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |
 | E6 | `viewer/` | Move node tool with free ends following; Undo/Redo in the panel's top bar | Node tests (hinge root moves its tip; tip stays when unticked; merge, no-op and bad input refused; supports follow); parity after a move; driven at desktop and phone size — **DONE 28 Dec 2026** |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |

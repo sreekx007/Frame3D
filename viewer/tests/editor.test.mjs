@@ -265,3 +265,20 @@ test('sections: usage, update in place (rename follows), delete only when unused
   m = M.withSection(m, M.sectionFromMM('L', { d: 100, b: 100, t: 10 }));
   assert.ok(!('L100x100x10' in M.removeSection(m, 'L100x100x10').sections));
 });
+
+test('add node relative to a node, with or without a member', () => {
+  let m = M.TEMPLATES.plet.build({});                 // N5 at (8, -2, 0)
+  let r = M.addNodeRelative(m, 'N5', [0, 0, 1.2]);
+  assert.deepEqual(r.model.nodes[r.id], [8, -2, 1.2]);
+  assert.equal(Object.keys(r.model.members).length, 11);
+  r = M.addNodeRelative(m, 'N5', [0.5, 0, 0], { member: 'CHS324x20' });
+  assert.deepEqual(r.model.nodes[r.id], [8.5, -2, 0]);
+  assert.deepEqual(r.model.members[r.member], { i: 'N5', j: r.id, section: 'CHS324x20' });
+  // Onto an existing node: refused as a bare node, joined as a member.
+  assert.match(M.addNodeRelative(m, 'N5', [0, 4, 0]).error, /N7 is already at/);
+  r = M.addNodeRelative(m, 'N1', [8, 4, 0], { member: 'RHS600x300x20' });   // N1 -> N7 diagonal
+  assert.equal(r.id, 'N7');
+  assert.match(M.addNodeRelative(m, 'N5', [0, 0, 0]).error, /zero/);
+  assert.match(M.addNodeRelative(m, 'N5', [0, 4, 0], { member: 'RHS600x300x20' }).error, /already exists/);  // EB1
+  assert.match(M.addNodeRelative(m, 'N99', [1, 0, 0]).error, /no node/);
+});
