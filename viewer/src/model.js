@@ -231,14 +231,42 @@ export function assignSection(model, ids, section) {
 }
 
 // Remove members, then any node no member uses any more (with its support).
+// Only the removed members' own end nodes can go: a node added on its own
+// (Add node) is kept until the user deletes it.
 export function removeMembers(model, ids) {
   const m = clone(model);
-  for (const id of ids) delete m.members[id];
+  const ends = new Set();
+  for (const id of ids) {
+    if (m.members[id]) { ends.add(m.members[id].i); ends.add(m.members[id].j); }
+    delete m.members[id];
+  }
   const used = new Set(Object.values(m.members).flatMap(e => [e.i, e.j]));
-  for (const n of Object.keys(m.nodes)) {
+  for (const n of ends) {
     if (!used.has(n)) { delete m.nodes[n]; delete m.supports[n]; }
   }
   return m;
+}
+
+// Add a node on its own, not yet joined to anything: a point to draw
+// members to, or to put a support or load on later.
+export function addNode(model, p) {
+  if (!(p.length === 3 && p.every(Number.isFinite))) return { model, error: 'X, Y and Z must be numbers' };
+  const have = findNode(model, p);
+  if (have) return { model, error: `${have} is already at ${p.map(fmt).join(', ')}` };
+  const m = clone(model);
+  const id = nextId(m.nodes, 'N');
+  m.nodes[id] = snapP(p);
+  return { model: m, id };
+}
+
+// Delete a node that no member uses (with its support).
+export function removeNode(model, id) {
+  if (!(id in model.nodes)) return { model, error: `no node ${id}` };
+  const users = Object.keys(model.members).filter(k => model.members[k].i === id || model.members[k].j === id);
+  if (users.length) return { model, error: `${id} is used by ${users.join(', ')}; delete those members first` };
+  const m = clone(model);
+  delete m.nodes[id]; delete m.supports[id];
+  return { model: m };
 }
 
 // --------------------------------------------------------------------------
@@ -438,6 +466,42 @@ function buildPletBaseFrame(p) {
   add([yx, w, z], [yx, w + yh, z], S.yh, 'YH', 'YokeHinge');
 
   return setGrid(m, { x: [-out, 0, inn, yx, L], y: [-w - yh, -w, 0, w, w + yh], z: [z] });
+}
+
+// The name a section gets when the user gives none: shape + mm dims.
+export function autoSectionId(shape, dims) {
+  return `${shape}${Object.values(dims).map(v => fmt(Math.round(v * 1e6) / 1e3)).join('x')}`;
+}
+
+export function sectionUsage(model) {
+  const n = Object.fromEntries(Object.keys(model.sections).map(id => [id, 0]));
+  for (const e of Object.values(model.members)) n[e.section] = (n[e.section] ?? 0) + 1;
+  return n;
+}
+
+// Change a section's shape and dimensions, and optionally its name, for
+// every member using it. A new name must not belong to another section.
+export function updateSection(model, oldId, { id, ...dims }) {
+  if (!(oldId in model.sections)) throw new Error(`no section ${oldId}`);
+  const newId = id || oldId;
+  if (newId !== oldId && newId in model.sections) throw new Error(`a section named ${newId} already exists`);
+  const { shape, ...params } = dims;
+  fromParams(shape, params);
+  const m = clone(model);
+  const sections = {};
+  for (const [k, v] of Object.entries(m.sections)) sections[k === oldId ? newId : k] = k === oldId ? dims : v;
+  m.sections = sections;                                 // keeps list order
+  for (const e of Object.values(m.members)) if (e.section === oldId) e.section = newId;
+  return m;
+}
+
+export function removeSection(model, id) {
+  const used = sectionUsage(model)[id];
+  if (used) throw new Error(`${id} is used by ${used} member${used > 1 ? 's' : ''}; assign them another section first`);
+  if (Object.keys(model.sections).length === 1) throw new Error('a model keeps at least one section');
+  const m = clone(model);
+  delete m.sections[id];
+  return m;
 }
 
 export function withSection(model, { id, ...dims }) {

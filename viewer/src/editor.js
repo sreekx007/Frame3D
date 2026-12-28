@@ -20,6 +20,10 @@ import { parseBundle } from './bundle.js';
 const SNAP_PX = 28;
 // v2: {source, model}. A v1 draft (a bare model) is simply not read.
 const DRAFT_KEY = 'frame3d.editor.draft.v2';
+// This browser's remembered choices: template field values (last
+// generated, in the form's own units) and a library of sections the user
+// has added or changed. {templates: {key: {field: value}}, sections: {id: {shape, dims in m}}}
+const PREFS_KEY = 'frame3d.editor.prefs.v1';
 
 export function createEditor(view, ui, els, getBundleRaw) {
   let hist = null;
@@ -42,6 +46,13 @@ export function createEditor(view, ui, els, getBundleRaw) {
   function loadDraft() {
     try { const s = localStorage.getItem(DRAFT_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
   }
+
+  function loadPrefs() {
+    try { const p = JSON.parse(localStorage.getItem(PREFS_KEY)); if (p) return { templates: {}, sections: {}, ...p }; } catch { /* none */ }
+    return { templates: {}, sections: {} };
+  }
+  function savePrefs(p) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* private mode */ } }
+  function rememberSection(id, dims) { const p = loadPrefs(); p.sections[id] = dims; savePrefs(p); }
 
   // ------------------------------------------------------------- messages
   function say(text, kind = '') {
@@ -180,7 +191,19 @@ export function createEditor(view, ui, els, getBundleRaw) {
       commit(M.assignSection(model(), [id], sec), `${id}: section ${sec}.`);
     } else if (tool === 'delete') {
       const id = memberAt(e);
-      if (id) commit(M.removeMembers(model(), [id]), `Deleted ${id}.`);
+      if (id) { commit(M.removeMembers(model(), [id]), `Deleted ${id}.`); return; }
+      // No member under the tap: a node on its own can be deleted too.
+      const ids = Object.keys(model().nodes);
+      const p = nearest(ids.map(n => model().nodes[n]), e);
+      if (!p) return;
+      const n = M.findNode(model(), p), r = M.removeNode(model(), n);
+      if (r.error) say(r.error, 'warn'); else commit(r.model, `Deleted ${n}.`);
+    } else if (tool === 'node') {
+      const p = nearest(M.planePoints(model().grid, plane), e);
+      if (!p) return;
+      const r = M.addNode(model(), p);
+      if (r.error) { say(r.error, 'warn'); return; }
+      commit(r.model, `Added ${r.id} at ${fmtP(p)}.`);
     } else if (tool === 'move') {
       // First tap picks a node; with one picked, a tap on a grid point or
       // node of the working plane moves it there, a tap on the picked node
@@ -257,6 +280,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
     els.support.closest('.row').hidden = tool !== 'support';
     els.splitMode.closest('.row').hidden = tool !== 'split';
     els.moveRow.hidden = tool !== 'move';
+    els.nodeRow.hidden = tool !== 'node';
+    refreshSectionPick();
     if (picked && !(picked in m.nodes)) pick(null);
     els.splitAt.disabled = els.splitMode.value === 'mid';
 
@@ -281,7 +306,12 @@ export function createEditor(view, ui, els, getBundleRaw) {
   // Template fields follow the template choice.
   function showTemplateFields() {
     const t = M.TEMPLATES[els.tpl.value];
-    els.tplFields.replaceChildren(...t.fields.map(([k, label, def]) => {
+    const saved = loadPrefs().templates[els.tpl.value] ?? {};
+    els.tplReset.disabled = !Object.keys(saved).length;
+    els.tplFields.replaceChildren(...t.fields.map(([k, label, def0]) => {
+      const def = typeof def0 === 'object'
+        ? { ...def0, section: saved[k] && def0.shapes.includes(saved[k].shape) ? saved[k] : def0.section }
+        : saved[k] ?? def0;
       if (typeof def === 'object') return sectionPicker(k, label, def);
       const l = document.createElement('label');
       l.className = 'field';
@@ -328,24 +358,68 @@ export function createEditor(view, ui, els, getBundleRaw) {
     return box;
   }
 
-  function readTemplateField(k, def) {
-    if (typeof def !== 'object') return $(`tpl-${k}`).value;
+  // A field as the form holds it: text, or {shape, ...dims in mm}.
+  function formValue(k, def) {
+    if (typeof def !== 'object') return $(`tpl-${k}`).value.trim();
     const shape = $(`tpl-${k}-shape`).value, [, names] = LIBRARY[shape];
-    const mm = Object.fromEntries(names.map(n => [n, num($(`tpl-${k}-${n}`).value, `${k} ${n}`)]));
+    return { shape, ...Object.fromEntries(names.map(n => [n, num($(`tpl-${k}-${n}`).value, `${k} ${n}`)])) };
+  }
+  function readTemplateField(k, def) {
+    const v = formValue(k, def);
+    if (typeof v !== 'object') return v;
+    const { shape, ...mm } = v;
     return M.sectionFromMM(shape, mm);
   }
 
   // Section form: dimension fields follow the shape; values in mm.
-  function showSectionFields() {
+  // `vals` (dims in m) fills them, e.g. when an existing section is picked.
+  function showSectionFields(vals = {}) {
     const [, names] = LIBRARY[els.secShape.value];
     els.secDims.replaceChildren(...names.map(k => {
       const l = document.createElement('label'); l.className = 'field small';
       const span = document.createElement('span'); span.textContent = `${k} (mm)`;
       const inp = document.createElement('input');
       inp.id = `sec-${k}`; inp.name = k; inp.inputMode = 'decimal'; inp.autocomplete = 'off';
+      if (vals[k] != null) inp.value = M.fmt(Math.round(vals[k] * 1e6) / 1e3);
       l.append(span, inp);
       return l;
     }));
+  }
+
+  // The Section list: the model's sections with how many members use
+  // each, then remembered sections not in the model. Value: "m:id",
+  // "s:id", or "" for a new one.
+  function refreshSectionPick() {
+    const m = model(), use = M.sectionUsage(m), lib = loadPrefs().sections;
+    const keep = els.secPick.value;
+    const opts = [new Option('New section', '')];
+    for (const id of Object.keys(m.sections)) opts.push(new Option(`${id} · ${use[id]} member${use[id] === 1 ? '' : 's'}`, `m:${id}`));
+    for (const id of Object.keys(lib)) if (!(id in m.sections)) opts.push(new Option(`${id} · saved`, `s:${id}`));
+    els.secPick.replaceChildren(...opts);
+    els.secPick.value = [...els.secPick.options].some(o => o.value === keep) ? keep : '';
+    const [kind, id] = [els.secPick.value.slice(0, 1), els.secPick.value.slice(2)];
+    els.secSave.disabled = kind !== 'm';
+    els.secDel.disabled = !(kind === 'm' && !use[id] && Object.keys(m.sections).length > 1) && kind !== 's';
+    els.secUse.textContent = kind === 'm'
+      ? (use[id] ? `Used by ${Object.keys(m.members).filter(k => m.members[k].section === id).join(', ')}. Save changes updates all of them.` : 'Not used by any member.')
+      : kind === 's' ? 'Saved in this browser, not in this model. Add as new to use it.' : '';
+  }
+
+  function pickSection() {
+    const v = els.secPick.value, kind = v.slice(0, 1), id = v.slice(2);
+    const dims = kind === 'm' ? model().sections[id] : kind === 's' ? loadPrefs().sections[id] : null;
+    if (dims) {
+      els.secShape.value = dims.shape;
+      showSectionFields(dims);
+      els.secId.value = id;
+    } else { showSectionFields(); els.secId.value = ''; }
+    refreshSectionPick();
+  }
+
+  function readSectionForm() {
+    const shape = els.secShape.value, [, names] = LIBRARY[shape];
+    const dims = Object.fromEntries(names.map(k => [k, M.snap(num($(`sec-${k}`).value, k) / 1000)]));
+    return { shape, dims };
   }
 
   const num = (v, what) => {
@@ -359,13 +433,26 @@ export function createEditor(view, ui, els, getBundleRaw) {
   }
 
   els.tpl.addEventListener('change', showTemplateFields);
+  els.tplReset.addEventListener('click', () => {
+    const prefs = loadPrefs();
+    delete prefs.templates[els.tpl.value];
+    savePrefs(prefs);
+    showTemplateFields();
+    say('Built-in defaults restored in the form. Generate to use them.');
+  });
   els.tplGo.addEventListener('click', guard(() => {
     const t = M.TEMPLATES[els.tpl.value];
     const p = Object.fromEntries(t.fields.map(([k, , def]) => [k, readTemplateField(k, def)]));
     const secId = els.section.value;
     const sec = { id: secId, ...model().sections[secId] };
     const m = t.build({ ...p, title: t.label }, sec);
-    commit(m, `${t.label}: ${Object.keys(m.members).length} members. Undo restores the previous model.`);
+    // Generated without error: these values become this template's
+    // defaults in this browser.
+    const prefs = loadPrefs();
+    prefs.templates[els.tpl.value] = Object.fromEntries(t.fields.map(([k, , def]) => [k, formValue(k, def)]));
+    savePrefs(prefs);
+    els.tplReset.disabled = false;
+    commit(m, `${t.label}: ${Object.keys(m.members).length} members. Values saved as defaults; Undo restores the previous model.`);
     ui.setView('iso');                     // a new model reads best in 3D first
     redraw({ keepCamera: false });
   }));
@@ -392,11 +479,12 @@ export function createEditor(view, ui, els, getBundleRaw) {
   for (const b of els.tools) b.addEventListener('click', () => {
     tool = b.dataset.tool; first = null; picked = null; refreshPanel(); pick(null);
     say({ add: 'Tap a grid point, then the next. Tap empty space to stop.',
-          delete: 'Tap a member to delete it.',
+          delete: 'Tap a member to delete it, or a node no member uses.',
           support: 'Choose a support type, then tap nodes.',
           split: 'Choose how to split, then tap a member. Distances are from its first node (shown when you tap it outside Edit).',
           assign: 'Pick the section above, then tap members to give them that section.',
-          move: 'Tap the node to move.' }[tool]);
+          move: 'Tap the node to move.',
+          node: 'Tap grid points to add nodes, or type a point and tap Add.' }[tool]);
   });
 
   els.fillCols.addEventListener('click', guard(() => {
@@ -414,6 +502,12 @@ export function createEditor(view, ui, els, getBundleRaw) {
     commit(M.supportLevel(model(), lv, fix), `All nodes on Z = ${M.fmt(lv)} m: ${els.support.value}.`);
   }));
 
+  els.ngo.addEventListener('click', guard(() => {
+    const p = [num(els.nx.value, 'X'), num(els.ny.value, 'Y'), num(els.nz.value, 'Z')];
+    const r = M.addNode(model(), p);
+    if (r.error) { say(r.error, 'warn'); return; }
+    commit(r.model, `Added ${r.id} at ${fmtP(r.model.nodes[r.id])}.`);
+  }));
   els.mgo.addEventListener('click', guard(() => {
     if (!picked) return;
     doMove([num(els.mx.value, 'X'), num(els.my.value, 'Y'), num(els.mz.value, 'Z')]);
@@ -422,14 +516,43 @@ export function createEditor(view, ui, els, getBundleRaw) {
     els.splitAt.value = { mid: '', at: '1', parts: '2' }[els.splitMode.value];
     refreshPanel();
   });
-  els.secShape.addEventListener('change', showSectionFields);
+  els.secShape.addEventListener('change', () => showSectionFields());
+  els.secPick.addEventListener('change', pickSection);
   els.secAdd.addEventListener('click', guard(() => {
-    const shape = els.secShape.value, [, names] = LIBRARY[shape];
-    const mm = Object.fromEntries(names.map(k => [k, num($(`sec-${k}`).value, k)]));
-    const id = els.secId.value.trim() || `${shape}${names.map(k => M.fmt(mm[k])).join('x')}`;
-    const dims = Object.fromEntries(names.map(k => [k, M.snap(mm[k] / 1000)]));
-    commit(M.withSection(model(), { id, shape, ...dims }), `Section ${id} added; new members use it.`);
+    const { shape, dims } = readSectionForm();
+    const auto = M.autoSectionId(shape, dims);
+    let id = els.secId.value.trim() || auto;
+    // A name taken from the picked section with the size then changed
+    // would clash; fall back to the size-based name.
+    if (id in model().sections && id !== auto) id = auto;
+    if (id in model().sections) throw new Error(`${id} is already in the model; pick it and use Save changes`);
+    commit(M.withSection(model(), { id, shape, ...dims }), `Section ${id} added; new members and Assign use it.`);
+    rememberSection(id, { shape, ...dims });
     els.section.value = id;
+    els.secPick.value = `m:${id}`; pickSection();
+  }));
+  els.secSave.addEventListener('click', guard(() => {
+    const old = els.secPick.value.slice(2), was = model().sections[old];
+    const { shape, dims } = readSectionForm();
+    let id = els.secId.value.trim();
+    // A size-based name follows the size; a name the user chose stays.
+    const { shape: _s, ...wasDims } = was;
+    if (!id || (id === old && old === M.autoSectionId(was.shape, wasDims))) id = M.autoSectionId(shape, dims);
+    const n = M.sectionUsage(model())[old];
+    commit(M.updateSection(model(), old, { id, shape, ...dims }),
+      `Section ${old}${id !== old ? ` is now ${id}` : ' updated'}; ${n} member${n === 1 ? '' : 's'} changed.`);
+    rememberSection(id, { shape, ...dims });
+    els.secPick.value = `m:${id}`; pickSection();
+  }));
+  els.secDel.addEventListener('click', guard(() => {
+    const v = els.secPick.value, id = v.slice(2);
+    if (v.startsWith('s:')) {
+      const p = loadPrefs(); delete p.sections[id]; savePrefs(p);
+      say(`${id} removed from this browser's saved sections.`);
+    } else {
+      commit(M.removeSection(model(), id), `Section ${id} deleted.`);
+    }
+    els.secPick.value = ''; pickSection();
   }));
 
   els.title.addEventListener('change', () => commit({ ...model(), title: els.title.value.trim() || 'Untitled frame' }));

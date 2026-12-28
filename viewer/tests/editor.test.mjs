@@ -233,3 +233,35 @@ test('move node: a yoke hinge root moves its hinge with it; refusals', () => {
   const s = M.setSupport(m, ['N4'], M.SUPPORT_PRESETS.pinned);
   assert.deepEqual(M.moveNode(s, 'N4', [3, -2, 0]).model.supports.N4.fix, ['ux', 'uy', 'uz']);
 });
+
+test('add node and delete it; a lone node survives member deletes', () => {
+  let m = M.TEMPLATES.plet.build({});
+  let r = M.addNode(m, [4, 0, 1.5]);
+  assert.equal(r.id, 'N12'); m = r.model;
+  assert.match(M.addNode(m, [4, 0, 1.5]).error, /N12 is already at 4, 0, 1.5/);
+  assert.match(M.addNode(m, [4, NaN, 0]).error, /numbers/);
+  m = M.removeMembers(m, ['EB1']);                   // EB1's ends stay (used by SB2, SB4)
+  assert.ok('N12' in m.nodes && 'N5' in m.nodes);
+  assert.match(M.removeNode(m, 'N4').error, /used by SB1, SB2, YH1/);
+  assert.ok(!('N12' in M.removeNode(m, 'N12').model.nodes));
+  // A member drawn to the lone node uses it, not a duplicate.
+  m = M.addMember(m, [4, -2, 0], [4, 0, 1.5], M.DEFAULT_SECTION.id).model;
+  assert.equal(Object.keys(m.nodes).filter(n => M.findNode(m, [4, 0, 1.5]) === n).length, 1);
+});
+
+test('sections: usage, update in place (rename follows), delete only when unused', () => {
+  let m = M.TEMPLATES.plet.build({});
+  const use = M.sectionUsage(m);
+  assert.deepEqual(use, { RHS600x300x20: 7, CHS610x25: 2, CHS324x20: 2 });
+  assert.equal(M.autoSectionId('CHS', { D: 0.61, t: 0.025 }), 'CHS610x25');
+  m = M.updateSection(m, 'CHS324x20', { id: 'CHS406x16', shape: 'CHS', D: 0.406, t: 0.016 });
+  assert.equal(m.members.YH1.section, 'CHS406x16');
+  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS406x16']);   // order kept
+  m = M.updateSection(m, 'RHS600x300x20', { shape: 'I', d: 0.6, b: 0.3, tf: 0.02, tw: 0.012 });
+  assert.equal(m.sections.RHS600x300x20.shape, 'I');           // a kept name may lie; the UI renames size-based names
+  assert.throws(() => M.updateSection(m, 'CHS610x25', { id: 'CHS406x16', shape: 'CHS', D: 0.4, t: 0.01 }), /already exists/);
+  assert.throws(() => M.updateSection(m, 'CHS610x25', { shape: 'CHS', D: 0.4 }), /missing/);
+  assert.throws(() => M.removeSection(m, 'CHS610x25'), /used by 2 members/);
+  m = M.withSection(m, M.sectionFromMM('L', { d: 100, b: 100, t: 10 }));
+  assert.ok(!('L100x100x10' in M.removeSection(m, 'L100x100x10').sections));
+});

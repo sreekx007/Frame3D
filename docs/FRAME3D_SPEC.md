@@ -731,6 +731,28 @@ keeps every later edit, where regenerating the template would not. A
 move that would put any moved node on another node is refused (that is a
 merge). Grid lines stay drawing guides: changing the grid moves no node.
 
+**Add node.** Tap grid points of the working plane, or type X, Y, Z and
+tap Add. The node stands alone until a member is drawn to it (Add member
+snaps to it). Deleting a member removes only that member's own end nodes
+when nothing else uses them, so a node added on its own stays; Delete on a
+node no member uses removes it.
+
+**Section editor.** The Sections list shows the model's sections, each
+with the number of members using it, then sections remembered in this
+browser that the model does not have. Picking one fills shape, dimensions
+(mm) and name. **Save changes** updates it for every member using it; a
+size-based name (`RHS600x300x20`) follows the new size, a name the user
+typed stays. **Add as new** adds the form as another section. **Delete**
+removes a section no member uses (a model keeps at least one), or a
+remembered section from the browser.
+
+**Remembered in this browser** (local storage, key
+`frame3d.editor.prefs.v1`): each template's field values from its last
+successful Generate, which become the form's defaults next time
+(**Built-in defaults** clears them); and every section added or changed in
+the section editor, offered in later models. Per browser and device; for
+defaults on every device they must be written into the template in code.
+
 **Sections.** RHS, SHS, CHS, I, C, L from the 5.x library, dimensions in
 mm, stored in m. New members use the selected section.
 
@@ -812,6 +834,7 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | E4 | `viewer/` | Text commands, table paste | — |
 | E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
 | E5b | `viewer/` | ILT template from the user's definition | — |
+| E7 | `viewer/` | Add node; section editor (view, edit in place, rename, delete unused); remembered template values and sections | Node tests (add/delete lone nodes, lone node survives member delete, usage counts, update with rename and order kept, clash and missing dims refused, delete only unused); driven in Chromium — **DONE 28 Dec 2026** |
 | E6 | `viewer/` | Move node tool with free ends following; Undo/Redo in the panel's top bar | Node tests (hinge root moves its tip; tip stays when unticked; merge, no-op and bad input refused; supports follow); parity after a move; driven at desktop and phone size — **DONE 28 Dec 2026** |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |

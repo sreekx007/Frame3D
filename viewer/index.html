@@ -121,7 +121,7 @@
             background: var(--panel); border-bottom: 1px solid var(--line-ui);
             display: flex; gap: 8px; align-items: flex-start; }
   #ed-top button { flex: none; }
-  #ed-msg { flex: 1; min-height: 36px; padding-top: 4px; }
+  #ed-msg { flex: 1; min-height: 36px; padding-top: 4px; font-size: 13px; line-height: 1.35; }
   #editor input[type="checkbox"] { width: auto; min-height: 0; padding: 0; }
   #editor label.tog { display: inline-flex; gap: 6px; align-items: center; }
   #editor .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -198,6 +198,16 @@
       <button data-tool="split">Split</button>
       <button data-tool="assign">Assign section</button>
       <button data-tool="move">Move node</button>
+      <button data-tool="node">Add node</button>
+    </div>
+    <div class="row" hidden id="ed-nodeRow">
+      <div class="note" style="width:100%">Tap a grid point on the working plane, or type a point and tap Add.</div>
+      <div class="xyz" style="width:100%">
+        <label class="field"><span>X (m)</span><input id="ed-nx" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Y (m)</span><input id="ed-ny" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Z (m)</span><input id="ed-nz" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <button id="ed-ngo">Add</button>
     </div>
     <div class="row" hidden id="ed-moveRow">
       <div style="width:100%"><b id="ed-moveNode">No node selected</b></div>
@@ -247,7 +257,7 @@
     <div id="ed-tplFields"></div>
     <div class="note">Spacings: <code>6, 6, 4</code> or <code>3@6, 4</code>. Replaces the current model; Undo brings it back.</div>
     <div class="note" id="ed-tplNote"></div>
-    <div class="row"><button id="ed-tplGo">Generate</button></div>
+    <div class="row"><button id="ed-tplGo">Generate</button><button id="ed-tplReset">Built-in defaults</button></div>
   </details>
 
   <details>
@@ -263,6 +273,8 @@
 
   <details>
     <summary>Sections</summary>
+    <label class="field"><span>Section</span><select id="ed-secPick"></select></label>
+    <div class="note" id="ed-secUse"></div>
     <label class="field"><span>Shape</span>
       <select id="ed-secShape">
         <option value="RHS">RHS (rectangular hollow)</option>
@@ -274,8 +286,13 @@
       </select>
     </label>
     <div id="ed-secDims"></div>
-    <label class="field"><span>Name (optional)</span><input id="ed-secId" autocomplete="off"></label>
-    <div class="row"><button id="ed-secAdd">Add section</button></div>
+    <label class="field"><span>Name (blank: from shape and size)</span><input id="ed-secId" autocomplete="off"></label>
+    <div class="row">
+      <button id="ed-secAdd">Add as new</button>
+      <button id="ed-secSave">Save changes</button>
+      <button id="ed-secDel">Delete</button>
+    </div>
+    <div class="note">Sections you add or change are remembered in this browser and offered in new models.</div>
   </details>
 
   <details open>
