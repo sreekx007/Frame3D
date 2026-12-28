@@ -102,7 +102,7 @@ export function createUI(view, els) {
     const dims = Object.entries(sec.params).map(([k, v]) => `${k} ${mm(v)}`).join(' · ');
     els.info.innerHTML = '';
     const rows = [
-      ['Member', m.id], ['Nodes', `${m.i} → ${m.j}`], ['Length', `${m.length.toFixed(3)} m`],
+      ['Member', m.id], ...(m.entity ? [['Entity', m.entity]] : []), ['Nodes', `${m.i} → ${m.j}`], ['Length', `${m.length.toFixed(3)} m`],
       ['Section', sec.id], ['Shape', `${sec.shape} (${dims} mm)`],
       ['Area', `${(sec.area * 1e4).toFixed(1)} cm²`],
     ];

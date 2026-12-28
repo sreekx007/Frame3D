@@ -36,6 +36,13 @@ CASES = {
     'rectangle': {'x': '2@4', 'y': '4', 'z': '0'},
     'portal':    {'x': '6, 8', 'h': '4.5'},
     'space':     {'x': '2@6', 'y': '5', 'h': '4, 3.5'},
+    # PLET base frame with every profile type in play, and its members
+    # split afterwards (see test_plet_split_parity) -- entity labels must
+    # survive the trip through YAML into the Python bundle.
+    'plet':      {'L': '9', 'W': '4.5', 'yx': '2.5',
+                  'secBhb': {'shape': 'I', 'd': 610, 'b': 230, 'tf': 20,
+                             'tw': 12},
+                  'secSide': {'shape': 'RHS', 'd': 500, 'b': 300, 't': 16}},
 }
 
 
@@ -87,4 +94,24 @@ def test_every_section_shape_agrees(section):
     out = _run_js('portal', {'x': '6', 'h': '4'}, section)
     model = yaml.safe_load(out['yaml'])
     assert list(model['sections']) == [section['id']]
+    _near(out['bundle'], json.loads(json.dumps(build(model))))
+
+
+def test_plet_split_parity():
+    # Split and reassign in JavaScript, then compare as above.
+    code = f"""
+      import * as M from {json.dumps(MODEL_JS)};
+      let m = M.TEMPLATES.plet.build({{}});
+      m = M.splitEqual(m, 'SB2', 3).model;
+      m = M.splitMember(m, 'EB1', 1.25).model;
+      m = M.withSection(m, M.sectionFromMM('CHS', {{ D: 406, t: 12 }}));
+      m = M.assignSection(m, ['SB5'], 'CHS406x12');
+      process.stdout.write(JSON.stringify({{ yaml: M.toYAML(m), bundle: M.toBundle(m) }}));
+    """
+    r = subprocess.run(['node', '--input-type=module', '-e', code],
+                       capture_output=True, text=True, check=True)
+    out = json.loads(r.stdout)
+    model = yaml.safe_load(out['yaml'])
+    assert model['members']['SB5']['section'] == 'CHS406x12'
+    assert model['members']['YH1']['entity'] == 'YokeHinge'
     _near(out['bundle'], json.loads(json.dumps(build(model))))

@@ -707,7 +707,18 @@ Generate replaces the current model; Undo brings it back.
 | Rectangle / grillage | X spacing, Y spacing, level | Beams both ways on one level, no supports |
 | Portal frame (2D) | Bay spacing X, storey heights | Columns and beams in the plane Y = 0, base fixed |
 | Space frame | Bay spacing X and Y, storey heights | Columns and beams both ways on every level above the base, base fixed |
-| PLET, ILT | — | Placeholders until the definitions arrive (D16) |
+| PLET base frame | Frame L × W, level; bulkhead pipe outboard and inboard lengths; yoke hinge position and length; a profile (RHS, I or CHS, mm) for each of side beams, end beam, bulkhead beam, bulkhead pipe, yoke hinge | 8.6.1 |
+| ILT | — | Placeholder until the definition arrives (D16) |
+
+**Split and Assign section.** Split: tap a member to split it at its
+midpoint, at a distance from its first node (i end), or into n equal parts
+(2–50). The first part keeps the label; each new part takes the next free
+label with the same prefix (SB2 → SB5). Parts keep the section and entity,
+so a split alone changes nothing structural: it adds a node where a profile
+can change, a member can join or a support can go. Splits within 1 mm of an
+end are refused. Assign section: tap a member to give it the selected
+section. Add member snaps to grid points **and** to existing nodes on the
+working plane, so new members can join split nodes off the grid.
 
 **Sections.** RHS, SHS, CHS, I, C, L from the 5.x library, dimensions in
 mm, stored in m. New members use the selected section.
@@ -728,8 +739,38 @@ bundle); `frame3d/tests/test_editor_parity.py` (for every template and
 section shape, the JavaScript YAML read by PyYAML and built by
 `frame3d.viz.preview` gives the bundle the JavaScript built, to 1e-12).
 
-**Not in E1.** Box select and section reassignment of existing members
-(E2), springs and prescribed displacements (E2), copy/repeat, mirror,
+#### 8.6.1 PLET base frame template
+
+Entity names are the SSKM classes (`SubseaStructuresKnowledgeModel`,
+`entity_definition_schema/`): BaseFrame has parts Bulkhead
+(`base-frame-bulkhead`), YokeHinge (`base-frame-yoke-hinge`) and framing
+Sections (`base-frame-framing`); BulkheadPipe is the connector piece built
+into the bulkhead that joins the pipeline side to the structure
+(`connector_entity_tree.yaml`). Each member carries its class in an
+`entity` key, which the model file, the bundle and the viewer's info box
+keep; the analysis does not read it.
+
+Axes follow the SSKM PLET convention: X along the pipeline, which arrives
+from −X; Z up. Origin: where the bulkhead pipe crosses the bulkhead beam.
+
+| Part | Labels | Geometry | Entity |
+|---|---|---|---|
+| Bulkhead beam | BHB1, BHB2 | X = 0, Y −W/2 → 0 → W/2, split at the pipe | Bulkhead |
+| Bulkhead pipe | BHP1, BHP2 | Y = 0, X −out → 0 → in, through the bulkhead beam's mid node; a zero length side is left out | BulkheadPipe |
+| Side beams | SB1–SB4 | Y = ∓W/2, X 0 → L, split at the yoke hinge | BaseFrame |
+| End beam | EB1 | X = L | BaseFrame |
+| Yoke hinges | YH1, YH2 | At X = yx on each side beam, outward in ∓Y, length yh | YokeHinge |
+
+Checks: L, W > 0; 0 < yx < L; yh > 0; out, in ≥ 0; in < L; each profile
+one of RHS, I, CHS with all its dimensions. No supports are made: how the
+frame is held (mudmat bearing, slide connectors, yoke) is the user's
+choice. Default sizes are placeholders, not a design. The grid is set to
+the template's lines so further members can be drawn on them.
+
+Not yet modelled from the SSKM PLET tree: bearing surfaces, slider hooks,
+top frame, padeyes, mudmat, yoke arms beyond the hinge.
+
+**Not in E1.** Box select (E2), springs and prescribed displacements (E2), copy/repeat, mirror,
 subdivide, auto-split at crossing nodes (E3), text commands and table
 paste (E4), member roll and reference vectors.
 
@@ -753,10 +794,11 @@ VERIFY clause has produced recorded numbers in `docs/VALIDATION.md`
 | F7 | viz, `viewer/` | Bundle writer; viewer `bundle`, `geom`, `field`; 3D view; section panel | V13, V14 |
 | F8 | `viewer/`, viz | Orthographic four-pane layout, shared pan and zoom, slab filter, touch handling; matplotlib sheets | V13 |
 | E1 | `viewer/` | Editor: grid and levels, working plane, tap-to-add, fills, supports, sections, templates, labels, undo, YAML out (8.6) | Node and parity tests; driven in headless Chromium at desktop and phone size — **DONE 28 Dec 2026** |
-| E2 | `viewer/` | Box select; section reassignment; custom DOF supports, springs, prescribed displacements | — |
-| E3 | `viewer/` | Copy/repeat, mirror, subdivide, auto-split at crossing nodes | — |
+| E2 | `viewer/` | Box select; custom DOF supports, springs, prescribed displacements | — |
+| E3 | `viewer/` | Copy/repeat, mirror, auto-split at crossing nodes | — |
 | E4 | `viewer/` | Text commands, table paste | — |
-| E5 | `viewer/` | PLET and ILT templates from the user's definitions | — |
+| E5a | `viewer/`, viz | PLET base frame template (8.6.1); Split and Assign section tools; `entity` member key | Node tests (hand-counted members, nodes, connectivity, profiles, refusals, split, assign); parity test of a split and reassigned PLET through YAML into Python — **DONE 28 Dec 2026** |
+| E5b | `viewer/` | ILT template from the user's definition | — |
 | F11 | `viewer/`, tools | GitHub Pages set-up; artifact publish route; one public example bundle | The example opens on a phone from both routes; recorded with screenshots |
 | F9 | entry | Results file, CLI | Round-trip: write, read, identical arrays |
 | F10 | — | Validation report | V11, V12 recorded |

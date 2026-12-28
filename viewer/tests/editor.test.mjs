@@ -93,7 +93,7 @@ test('templates: counts worked by hand', () => {
   const r = M.TEMPLATES.rectangle.build({ x: '2@4', y: '4', z: '0' });
   assert.deepEqual([Object.keys(r.members).length, Object.keys(r.nodes).length,
                     Object.keys(r.supports).length], [7, 6, 0]);
-  assert.ok(M.TEMPLATES.plet.pending && M.TEMPLATES.ilt.pending);
+  assert.ok(M.TEMPLATES.ilt.pending && !M.TEMPLATES.plet.pending);
 });
 
 test('renumber: nodes by Z, Y, X; members by node rank; supports follow', () => {
@@ -133,4 +133,71 @@ test('history: undo, redo, a new action clears redo', () => {
   assert.ok(h.redo()); assert.equal(h.now, 3);
   h.undo(); h.push(9);
   assert.equal(h.redo(), false); assert.equal(h.now, 9);
+});
+
+test('PLET base frame: members, entities, connectivity worked by hand', () => {
+  const m = M.TEMPLATES.plet.build({});            // defaults: 8 x 4, pipe -1 .. 1.5, hinge at 2
+  // 2 bulkhead beam halves + 4 side-beam parts + 1 end beam + 2 pipe parts + 2 hinges = 11
+  assert.deepEqual(Object.keys(m.members),
+    ['BHB1', 'BHB2', 'SB1', 'SB2', 'SB3', 'SB4', 'EB1', 'BHP1', 'BHP2', 'YH1', 'YH2']);
+  const ent = id => m.members[id].entity;
+  assert.deepEqual(['BHB1', 'BHP1', 'SB1', 'EB1', 'YH1'].map(ent),
+    ['Bulkhead', 'BulkheadPipe', 'BaseFrame', 'BaseFrame', 'YokeHinge']);
+  // 4 corners + bulkhead mid + 2 hinge roots + 2 pipe ends + 2 hinge tips = 11
+  assert.equal(Object.keys(m.nodes).length, 11);
+  const at = p => M.findNode(m, p);
+  // The pipe passes through the bulkhead beam's mid node: one node shared by four members.
+  const mid = at([0, 0, 0]);
+  assert.equal(Object.values(m.members).filter(e => e.i === mid || e.j === mid).length, 4);
+  // Each hinge joins its side beam at the split node, and points outward.
+  assert.equal(m.members.YH1.i, at([2, -2, 0])); assert.deepEqual(m.nodes[m.members.YH1.j], [2, -2.5, 0]);
+  assert.equal(m.members.YH2.i, at([2, 2, 0]));  assert.deepEqual(m.nodes[m.members.YH2.j], [2, 2.5, 0]);
+  assert.deepEqual(Object.keys(m.sections), ['RHS600x300x20', 'CHS610x25', 'CHS324x20']);
+  assert.deepEqual(Object.keys(m.supports), []);
+});
+
+test('PLET base frame: profiles per role, zero-length pipe side omitted, bad input refused', () => {
+  const m = M.TEMPLATES.plet.build({
+    in: '0',
+    secBhb: { shape: 'I', d: 610, b: 230, tf: 20, tw: 12 },
+    secSide: { shape: 'CHS', D: 508, t: 16 },
+  });
+  assert.equal(m.members.BHB1.section, 'I610x230x20x12');
+  assert.equal(m.members.SB1.section, 'CHS508x16');
+  assert.equal(m.members.EB1.section, 'RHS600x300x20');
+  assert.deepEqual(Object.keys(m.members).filter(k => k.startsWith('BHP')), ['BHP1']);
+  assert.deepEqual(m.sections['I610x230x20x12'], { shape: 'I', d: 0.61, b: 0.23, tf: 0.02, tw: 0.012 });
+  assert.throws(() => M.TEMPLATES.plet.build({ yx: '8' }), /yoke hinge must be between/);
+  assert.throws(() => M.TEMPLATES.plet.build({ in: '9' }), /reaches the end beam/);
+  assert.throws(() => M.TEMPLATES.plet.build({ secYh: { shape: 'L', d: 100, b: 100, t: 10 } }), /not offered/);
+  assert.throws(() => M.TEMPLATES.plet.build({ secYh: { shape: 'CHS', D: 300 } }), /missing/);
+});
+
+test('split: at a distance, at the midpoint, into equal parts; labels keep the prefix', () => {
+  let m = M.TEMPLATES.plet.build({});
+  let r = M.splitMember(m, 'SB2', 1.5);             // SB2 runs (2,-2) -> (8,-2)
+  assert.equal(r.id2, 'SB5');
+  assert.deepEqual(r.model.nodes[r.node], [3.5, -2, 0]);
+  assert.equal(r.model.members.SB2.j, r.node); assert.equal(r.model.members.SB5.i, r.node);
+  assert.equal(r.model.members.SB5.entity, 'BaseFrame');
+  assert.equal(r.model.members.SB5.section, 'RHS600x300x20');
+  assert.match(M.splitMember(m, 'SB2', 0).error, /between 0 and 6 m/);
+  assert.match(M.splitMember(m, 'SB2', 6).error, /between/);
+  r = M.splitEqual(m, 'EB1', 4);                    // 4 m end beam -> four 1 m parts
+  assert.equal(r.nodes.length, 3);
+  const ys = r.nodes.map(n => r.model.nodes[n][1]).sort((a, b) => a - b);
+  assert.deepEqual(ys, [-1, 0, 1]);
+  assert.deepEqual(Object.keys(r.model.members).filter(k => k.startsWith('EB')), ['EB1', 'EB2', 'EB3', 'EB4']);
+  assert.match(M.splitEqual(m, 'EB1', 1).error, /whole number/);
+  m = M.emptyModel(); m = M.addMember(m, [0, 0, 0], [5, 0, 0], M.DEFAULT_SECTION.id).model;
+  assert.equal(M.splitMember(m, 'M1', 2.5).id2, 'M2');
+});
+
+test('assign section: only the members named', () => {
+  let m = M.TEMPLATES.plet.build({});
+  m = M.withSection(m, M.sectionFromMM('I', { d: 400, b: 180, tf: 11, tw: 8 }));
+  m = M.assignSection(m, ['SB1', 'SB3'], 'I400x180x11x8');
+  assert.equal(m.members.SB1.section, 'I400x180x11x8');
+  assert.equal(m.members.SB2.section, 'RHS600x300x20');
+  assert.throws(() => M.assignSection(m, ['SB1'], 'nope'), /not defined/);
 });

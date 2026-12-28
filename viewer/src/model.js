@@ -21,6 +21,10 @@
 import { fromParams, area, bounds } from './outline.js';
 import { localAxes } from './axes.js';
 
+// Profiles offered for PLET base-frame members (user's list: rectangular,
+// I beam, pipe).
+export const FRAME_SHAPES = ['RHS', 'I', 'CHS'];
+
 export const DOFS = ['ux', 'uy', 'uz', 'rx', 'ry', 'rz'];
 export const SUPPORT_PRESETS = {
   fixed:  DOFS,
@@ -129,15 +133,66 @@ export function findMember(model, i, j) {
 // Add a member between two points. Nodes are found or made; a zero-length
 // member or a duplicate of an existing one (either direction) is refused,
 // returning the model unchanged plus a reason the UI can show.
-export function addMember(model, pa, pb, section) {
+// opts.prefix: label prefix (default M; templates use BHB, SB, ...).
+// opts.entity: the SSKM entity class the member belongs to (spec 8.6.1).
+export function addMember(model, pa, pb, section, opts = {}) {
   if (samePoint(pa, pb)) return { model, error: 'both ends are the same point' };
   if (!(section in model.sections)) return { model, error: `section ${section} is not defined` };
   const m = clone(model);
   const i = nodeAt(m, pa), j = nodeAt(m, pb);
   if (findMember(m, i, j)) return { model, error: `a member ${i}-${j} already exists` };
-  const id = nextId(m.members, 'M');
-  m.members[id] = { i, j, section };
+  const id = nextId(m.members, opts.prefix ?? 'M');
+  m.members[id] = { i, j, section, ...(opts.entity ? { entity: opts.entity } : {}) };
   return { model: m, id };
+}
+
+// Split a member at `at` metres from its i end. The first part keeps the
+// id; the second takes the next free label with the same prefix (SB2 ->
+// SB5 if SB1-SB4 exist). Both parts keep the section and entity, so a
+// split alone changes nothing structural -- it only adds a node where a
+// profile can change, a member can join, or a support can go.
+// A split closer than 1 mm to either end is refused: the node would be a
+// near-duplicate of the end node.
+export function splitMember(model, id, at) {
+  const e = model.members[id];
+  if (!e) return { model, error: `no member ${id}` };
+  const a = model.nodes[e.i], b = model.nodes[e.j];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  if (!(at > 1e-3 && at < L - 1e-3)) {
+    return { model, error: `${id}: split point must be between 0 and ${fmt(L)} m from ${e.i}` };
+  }
+  const t = at / L, p = a.map((c, k) => c + t * (b[k] - c));
+  const m = clone(model);
+  const n = nodeAt(m, p);
+  const prefix = /^[A-Za-z_]*/.exec(id)[0] || 'M';
+  const id2 = nextId(m.members, prefix);
+  m.members[id] = { ...e, j: n };
+  m.members[id2] = { ...e, i: n };
+  return { model: m, id2, node: n };
+}
+
+// Split into n equal parts: n - 1 splits, each at the first remaining
+// part's 1/k point so the parts come out equal.
+export function splitEqual(model, id, n) {
+  if (!(Number.isInteger(n) && n >= 2 && n <= 50)) return { model, error: 'parts must be a whole number from 2 to 50' };
+  let m = model, cur = id;
+  const made = [];
+  for (let k = n; k > 1; k--) {
+    const e = m.members[cur], a = m.nodes[e.i], b = m.nodes[e.j];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const r = splitMember(m, cur, L / k);
+    if (r.error) return r;
+    m = r.model; made.push(r.node);
+    cur = r.id2;
+  }
+  return { model: m, nodes: made };
+}
+
+export function assignSection(model, ids, section) {
+  if (!(section in model.sections)) throw new Error(`section ${section} is not defined`);
+  const m = clone(model);
+  for (const id of ids) if (m.members[id]) m.members[id].section = section;
+  return m;
 }
 
 // Remove members, then any node no member uses any more (with its support).
@@ -245,9 +300,100 @@ export const TEMPLATES = {
       return supportLevel(m, m.grid.z[0], SUPPORT_PRESETS.fixed);
     },
   },
-  plet: { label: 'PLET (definition to come)', fields: [], pending: true },
+  plet: {
+    label: 'PLET base frame',
+    // Section fields: {section: default in mm, shapes: allowed}. Example
+    // sizes are placeholders, not a design.
+    fields: [
+      ['L', 'Frame length X (m)', '8'], ['W', 'Frame width Y (m)', '4'], ['z', 'Level Z (m)', '0'],
+      ['out', 'Bulkhead pipe outboard (m)', '1'], ['in', 'Bulkhead pipe inboard (m)', '1.5'],
+      ['yx', 'Yoke hinge from bulkhead (m)', '2'], ['yh', 'Yoke hinge length (m)', '0.5'],
+      ['secSide', 'Side beams', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
+      ['secEnd', 'End beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
+      ['secBhb', 'Bulkhead beam', { section: { shape: 'RHS', d: 600, b: 300, t: 20 }, shapes: FRAME_SHAPES }],
+      ['secBhp', 'Bulkhead pipe', { section: { shape: 'CHS', D: 610, t: 25 }, shapes: FRAME_SHAPES }],
+      ['secYh', 'Yoke hinge', { section: { shape: 'CHS', D: 324, t: 20 }, shapes: FRAME_SHAPES }],
+    ],
+    build: buildPletBaseFrame,
+  },
   ilt:  { label: 'ILT (definition to come)', fields: [], pending: true },
 };
+
+// A section from a shape and dimensions in mm: {id, shape, dims in m}.
+// The id is the shape and the mm dimensions, e.g. RHS600x300x20, so two
+// roles given the same profile share one section entry.
+export function sectionFromMM(shape, mm) {
+  const names = Object.keys(mm).filter(k => k !== 'shape');
+  const dims = Object.fromEntries(names.map(k => [k, snap(Number(mm[k]) / 1000)]));
+  fromParams(shape, dims);                         // validates keys and sizes
+  return { id: `${shape}${names.map(k => fmt(Number(mm[k]))).join('x')}`, shape, ...dims };
+}
+
+// PLET base frame (spec 8.6.1). Plan rectangle L x W at level z, with the
+// pipeline along X arriving from -X. Origin: the bulkhead pipe's crossing
+// of the bulkhead beam, so X = 0 is the bulkhead and the frame runs to
+// X = L, Y = -W/2 .. W/2.
+//
+//   Bulkhead beam  BHB1, BHB2   X = 0, split at Y = 0      entity Bulkhead
+//   Bulkhead pipe  BHP1, BHP2   Y = 0, -out .. 0 .. in      entity BulkheadPipe
+//   Side beams     SB1-SB4      Y = -/+W/2, split at yx     entity BaseFrame
+//   End beam       EB1          X = L                       entity BaseFrame
+//   Yoke hinges    YH1, YH2     at X = yx, outward in Y     entity YokeHinge
+//
+// The entity names are the SSKM classes (BaseFrame has parts Bulkhead and
+// YokeHinge; BulkheadPipe is the connector piece built into the bulkhead).
+// No supports: how the frame is held is the user's choice.
+function buildPletBaseFrame(p) {
+  const n = (k, what) => {
+    const v = Number(String(p[k] ?? TEMPLATES.plet.fields.find(f => f[0] === k)[2]).trim());
+    if (!Number.isFinite(v)) throw new Error(`${what}: not a number`);
+    return v;
+  };
+  const L = n('L', 'Frame length'), W = n('W', 'Frame width'), z = n('z', 'Level');
+  const out = n('out', 'Bulkhead pipe outboard'), inn = n('in', 'Bulkhead pipe inboard');
+  const yx = n('yx', 'Yoke hinge position'), yh = n('yh', 'Yoke hinge length');
+  if (!(L > 0 && W > 0)) throw new Error('frame length and width must be positive');
+  if (!(yx > 0 && yx < L)) throw new Error(`yoke hinge must be between the bulkhead and the end beam (0 < x < ${fmt(L)})`);
+  if (!(yh > 0)) throw new Error('yoke hinge length must be positive');
+  if (out < 0 || inn < 0) throw new Error('bulkhead pipe lengths cannot be negative');
+  if (inn >= L) throw new Error('bulkhead pipe inboard length reaches the end beam');
+
+  const sec = k => {
+    const f = TEMPLATES.plet.fields.find(x => x[0] === k)[2];
+    const v = p[k] ?? f.section;
+    if (v.id) return v;                                    // already {id, shape, dims in m}
+    const { shape, ...mm } = v;
+    if (!f.shapes.includes(shape)) throw new Error(`${shape} is not offered for this member`);
+    return sectionFromMM(shape, mm);
+  };
+  const S = { side: sec('secSide'), end: sec('secEnd'), bhb: sec('secBhb'), bhp: sec('secBhp'), yh: sec('secYh') };
+
+  let m = emptyModel(p.title ?? 'PLET base frame', S.side);
+  for (const s of Object.values(S)) m = withSection(m, s);
+  const w = W / 2;
+  const add = (a, b, s, prefix, entity) => {
+    const r = addMember(m, a, b, s.id, { prefix, entity });
+    if (r.error) throw new Error(r.error);
+    m = r.model;
+  };
+  // Bulkhead beam, from -Y to +Y through the pipe crossing.
+  add([0, -w, z], [0, 0, z], S.bhb, 'BHB', 'Bulkhead');
+  add([0, 0, z], [0, w, z], S.bhb, 'BHB', 'Bulkhead');
+  // Side beams, bulkhead end to end beam, split at the yoke hinge.
+  add([0, -w, z], [yx, -w, z], S.side, 'SB', 'BaseFrame');
+  add([yx, -w, z], [L, -w, z], S.side, 'SB', 'BaseFrame');
+  add([0, w, z], [yx, w, z], S.side, 'SB', 'BaseFrame');
+  add([yx, w, z], [L, w, z], S.side, 'SB', 'BaseFrame');
+  add([L, -w, z], [L, w, z], S.end, 'EB', 'BaseFrame');
+  // Bulkhead pipe, outboard (pipeline side) to inboard, through the bulkhead.
+  if (out > 0) add([-out, 0, z], [0, 0, z], S.bhp, 'BHP', 'BulkheadPipe');
+  if (inn > 0) add([0, 0, z], [inn, 0, z], S.bhp, 'BHP', 'BulkheadPipe');
+  // Yoke hinges, outward from each side beam.
+  add([yx, -w, z], [yx, -w - yh, z], S.yh, 'YH', 'YokeHinge');
+  add([yx, w, z], [yx, w + yh, z], S.yh, 'YH', 'YokeHinge');
+
+  return setGrid(m, { x: [-out, 0, inn, yx, L], y: [-w - yh, -w, 0, w, w + yh], z: [z] });
+}
 
 export function withSection(model, { id, ...dims }) {
   fromParams(dims.shape, Object.fromEntries(Object.entries(dims).filter(([k]) => k !== 'shape')));
@@ -338,7 +484,7 @@ export function toBundle(model) {
     const a = model.nodes[e.i], b = model.nodes[e.j];
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     return { id, i: e.i, j: e.j, section: secIds.indexOf(e.section), length: L,
-             frame: localAxes(a, b), stations: [0, L] };
+             frame: localAxes(a, b), stations: [0, L], ...(e.entity ? { entity: e.entity } : {}) };
   });
   const supports = Object.entries(model.supports).map(([node, s]) =>
     ({ node, fix: [...s.fix], kind: supportKind(s.fix) }));
@@ -360,7 +506,8 @@ export function fromBundle(raw) {
   raw.nodes.ids.forEach((id, k) => { m.nodes[id] = snapP(raw.nodes.xyz[k]); });
   const warnings = [];
   for (const e of raw.members) {
-    m.members[e.id] = { i: e.i, j: e.j, section: raw.sections[e.section].id };
+    m.members[e.id] = { i: e.i, j: e.j, section: raw.sections[e.section].id,
+                        ...(e.entity ? { entity: e.entity } : {}) };
     const def = localAxes(m.nodes[e.i], m.nodes[e.j]);
     if (!def.every((r, a) => r.every((c, b) => Math.abs(c - e.frame[a][b]) < 1e-9))) {
       warnings.push(`${e.id}: has a roll or reference vector, which the editor does not keep yet`);

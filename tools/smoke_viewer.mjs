@@ -102,7 +102,10 @@ try {
   }
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 } catch (e) {
+  // A failed step (element not found, timeout) fails the run: an earlier
+  // version only recorded it, and printed OK when ok had been set at load.
   errors.push(String(e));
+  ok = false;
 }
 await browser.close();
 server.close();

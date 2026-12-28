@@ -134,10 +134,18 @@ export function createEditor(view, ui, els, getBundleRaw) {
     return ray.intersectObjects(view.pickables(), false)[0]?.object.userData.member ?? null;
   }
 
+  // Points a member can start or end at: the plane's grid points and every
+  // node lying on the plane (a split node is usually off the grid).
+  function drawPoints() {
+    const c = { plan: 2, front: 1, side: 0 }[plane.view];
+    const onPlane = Object.values(model().nodes).filter(q => Math.abs(q[c] - plane.at) < 1e-6);
+    return [...M.planePoints(model().grid, plane), ...onPlane];
+  }
+
   function onTap(e) {
     if (view.state.view === 'quad') { say('Pick one view to edit in: 3D, Plan, Front or Side.'); return; }
     if (tool === 'add') {
-      const p = nearest(M.planePoints(model().grid, plane), e);
+      const p = nearest(drawPoints(), e);
       if (!p) { if (first) { first = null; drawOverlay(); ui.requestRender(); say('Cancelled.'); } return; }
       if (!first) { first = p; drawOverlay(); ui.requestRender(); say(`Start ${fmtP(p)}. Tap the end point.`); return; }
       if (p.every((c, k) => c === first[k])) {        // the start again: stop the chain
@@ -149,6 +157,23 @@ export function createEditor(view, ui, els, getBundleRaw) {
       commit(r.model, `Added ${r.id}. Tap the next end point, or tap empty space to stop.`);
       first = start;                                // chain: the end starts the next member
       drawOverlay(); ui.requestRender();
+    } else if (tool === 'split') {
+      const id = memberAt(e);
+      if (!id) return;
+      const e0 = model().members[id], a = model().nodes[e0.i], b = model().nodes[e0.j];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      const mode = els.splitMode.value, v = num(els.splitAt.value, 'Split value');
+      const r = mode === 'parts' ? M.splitEqual(model(), id, v)
+        : M.splitMember(model(), id, mode === 'mid' ? L / 2 : v);
+      if (r.error) { say(r.error, 'warn'); return; }
+      const nodes = r.nodes ?? [r.node];
+      commit(r.model, `${id} split (${fmtLen(L)} long, from ${e0.i}): new node${nodes.length > 1 ? 's' : ''} ${nodes.join(', ')}.`);
+    } else if (tool === 'assign') {
+      const id = memberAt(e);
+      if (!id) return;
+      const sec = els.section.value;
+      if (model().members[id].section === sec) { say(`${id} already has ${sec}.`); return; }
+      commit(M.assignSection(model(), [id], sec), `${id}: section ${sec}.`);
     } else if (tool === 'delete') {
       const id = memberAt(e);
       if (id) commit(M.removeMembers(model(), [id]), `Deleted ${id}.`);
@@ -163,6 +188,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   }
 
   const fmtP = p => `(${p.map(M.fmt).join(', ')})`;
+  const fmtLen = L => `${M.fmt(Math.round(L * 1000) / 1000)} m`;
 
   let down = null;
   els.canvas.addEventListener('pointerdown', e => { if (active) down = [e.clientX, e.clientY, e.timeStamp]; });
@@ -188,6 +214,8 @@ export function createEditor(view, ui, els, getBundleRaw) {
     for (const b of els.planeViews) b.setAttribute('aria-pressed', String(b.dataset.plane === plane.view));
     for (const b of els.tools) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     els.support.closest('.row').hidden = tool !== 'support';
+    els.splitMode.closest('.row').hidden = tool !== 'split';
+    els.splitAt.disabled = els.splitMode.value === 'mid';
 
     const secIds = Object.keys(m.sections);
     const keep = els.section.value;
@@ -211,6 +239,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   function showTemplateFields() {
     const t = M.TEMPLATES[els.tpl.value];
     els.tplFields.replaceChildren(...t.fields.map(([k, label, def]) => {
+      if (typeof def === 'object') return sectionPicker(k, label, def);
       const l = document.createElement('label');
       l.className = 'field';
       const span = document.createElement('span'); span.textContent = label;
@@ -222,6 +251,45 @@ export function createEditor(view, ui, els, getBundleRaw) {
     els.tplGo.disabled = !!t.pending;
     els.tplNote.textContent = t.pending
       ? 'Waiting for the template definition. The generic templates above work now.' : '';
+  }
+
+  // A template's section field: shape select plus its dimensions in mm.
+  // Remembers dimensions per shape while the user switches between them.
+  function sectionPicker(k, label, def) {
+    const box = document.createElement('fieldset');
+    box.className = 'secpick';
+    const lg = document.createElement('legend'); lg.textContent = label;
+    const sel = document.createElement('select');
+    sel.id = `tpl-${k}-shape`; sel.setAttribute('aria-label', `${label} shape`);
+    sel.append(...def.shapes.map(sh => new Option({ RHS: 'Rectangular hollow', I: 'I beam', CHS: 'Pipe' }[sh] ?? sh, sh)));
+    sel.value = def.section.shape;
+    const dims = document.createElement('div');
+    const memo = { [def.section.shape]: def.section };
+    const fill = () => {
+      const [, names] = LIBRARY[sel.value];
+      const had = memo[sel.value] ?? {};
+      dims.replaceChildren(...names.map(n => {
+        const l = document.createElement('label'); l.className = 'field small';
+        const sp = document.createElement('span'); sp.textContent = `${n} (mm)`;
+        const inp = document.createElement('input');
+        inp.id = `tpl-${k}-${n}`; inp.inputMode = 'decimal'; inp.autocomplete = 'off';
+        inp.value = had[n] ?? '';
+        inp.addEventListener('change', () => { (memo[sel.value] ??= { shape: sel.value })[n] = inp.value; });
+        l.append(sp, inp);
+        return l;
+      }));
+    };
+    sel.addEventListener('change', fill);
+    fill();
+    box.append(lg, sel, dims);
+    return box;
+  }
+
+  function readTemplateField(k, def) {
+    if (typeof def !== 'object') return $(`tpl-${k}`).value;
+    const shape = $(`tpl-${k}-shape`).value, [, names] = LIBRARY[shape];
+    const mm = Object.fromEntries(names.map(n => [n, num($(`tpl-${k}-${n}`).value, `${k} ${n}`)]));
+    return M.sectionFromMM(shape, mm);
   }
 
   // Section form: dimension fields follow the shape; values in mm.
@@ -250,7 +318,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
   els.tpl.addEventListener('change', showTemplateFields);
   els.tplGo.addEventListener('click', guard(() => {
     const t = M.TEMPLATES[els.tpl.value];
-    const p = Object.fromEntries(t.fields.map(([k]) => [k, $(`tpl-${k}`).value]));
+    const p = Object.fromEntries(t.fields.map(([k, , def]) => [k, readTemplateField(k, def)]));
     const secId = els.section.value;
     const sec = { id: secId, ...model().sections[secId] };
     const m = t.build({ ...p, title: t.label }, sec);
@@ -282,7 +350,9 @@ export function createEditor(view, ui, els, getBundleRaw) {
     tool = b.dataset.tool; first = null; refreshPanel(); drawOverlay(); ui.requestRender();
     say({ add: 'Tap a grid point, then the next. Tap empty space to stop.',
           delete: 'Tap a member to delete it.',
-          support: 'Choose a support type, then tap nodes.' }[tool]);
+          support: 'Choose a support type, then tap nodes.',
+          split: 'Choose how to split, then tap a member. Distances are from its first node (shown when you tap it outside Edit).',
+          assign: 'Pick the section above, then tap members to give them that section.' }[tool]);
   });
 
   els.fillCols.addEventListener('click', guard(() => {
@@ -300,6 +370,10 @@ export function createEditor(view, ui, els, getBundleRaw) {
     commit(M.supportLevel(model(), lv, fix), `All nodes on Z = ${M.fmt(lv)} m: ${els.support.value}.`);
   }));
 
+  els.splitMode.addEventListener('change', () => {
+    els.splitAt.value = { mid: '', at: '1', parts: '2' }[els.splitMode.value];
+    refreshPanel();
+  });
   els.secShape.addEventListener('change', showSectionFields);
   els.secAdd.addEventListener('click', guard(() => {
     const shape = els.secShape.value, [, names] = LIBRARY[shape];

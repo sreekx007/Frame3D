@@ -112,6 +112,9 @@
   #editor .row select { width: auto; flex: 1 1 120px; }
   #editor textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; height: 160px; }
   #editor .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  #editor fieldset.secpick { border: 1px solid var(--line-ui); border-radius: 6px; margin: 8px 0; padding: 4px 8px 6px; }
+  #editor fieldset.secpick legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+  #editor fieldset.secpick .field.small { margin-right: 4px; }
   #ed-msg { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 4px; padding: 8px 12px;
             background: var(--panel); border-bottom: 1px solid var(--line-ui); min-height: 36px; }
   #ed-msg[data-kind="warn"] { color: var(--error); }
@@ -180,6 +183,16 @@
       <button data-tool="add">Add member</button>
       <button data-tool="delete">Delete</button>
       <button data-tool="support">Support</button>
+      <button data-tool="split">Split</button>
+      <button data-tool="assign">Assign section</button>
+    </div>
+    <div class="row" hidden>
+      <select id="ed-splitMode" aria-label="Split how">
+        <option value="mid">At midpoint</option>
+        <option value="at">At distance from start (m)</option>
+        <option value="parts">Into equal parts</option>
+      </select>
+      <input id="ed-splitAt" inputmode="decimal" autocomplete="off" aria-label="Split value" style="flex:0 0 80px;width:80px" disabled>
     </div>
     <div class="row" hidden>
       <select id="ed-support" aria-label="Support type">
@@ -190,7 +203,7 @@
       </select>
       <button id="ed-supBase">All base nodes</button>
     </div>
-    <label class="field"><span>Section for new members</span><select id="ed-section"></select></label>
+    <label class="field"><span>Section (new members, Assign)</span><select id="ed-section"></select></label>
     <div class="row">
       <button id="ed-fillCols">Columns at all grid points</button>
       <button id="ed-fillBeams">Beams on this level</button>
@@ -204,7 +217,7 @@
         <option value="rectangle">Rectangle / grillage</option>
         <option value="portal">Portal frame (2D)</option>
         <option value="space">Space frame (bays × storeys)</option>
-        <option value="plet">PLET (definition to come)</option>
+        <option value="plet">PLET base frame</option>
         <option value="ilt">ILT (definition to come)</option>
       </select>
     </label>

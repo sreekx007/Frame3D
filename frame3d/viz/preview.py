@@ -40,8 +40,11 @@ KIND = 'geometry-preview'
 TOP_LEVEL = {'frame3d', 'units', 'title', 'grid', 'materials', 'sections',
              'nodes', 'members', 'supports', 'load_cases', 'combinations',
              'output'}
+# `entity`: the SSKM entity class a member belongs to (Bulkhead,
+# BulkheadPipe, YokeHinge, BaseFrame, ...; spec 8.6.1). A label for people
+# and for grouping results; the analysis does not read it.
 MEMBER_KEYS = {'i', 'j', 'section', 'material', 'ref', 'roll_deg',
-               'release_i', 'release_j', 'offset_i', 'offset_j'}
+               'release_i', 'release_j', 'offset_i', 'offset_j', 'entity'}
 SUPPORT_KEYS = {'fix', 'spring', 'prescribed'}
 DOFS = ('ux', 'uy', 'uz', 'rx', 'ry', 'rz')
 
@@ -120,6 +123,7 @@ def build(model: dict) -> dict:
             # Two stations are enough to draw a prismatic straight member.
             # Results bundles (F7) carry the analysis stations instead.
             'stations': [0.0, L],
+            **({'entity': str(m['entity'])} if 'entity' in m else {}),
         })
 
     supports = []
