@@ -17,8 +17,12 @@
 // through their work-equivalent nodal forces (spec 6.5, 6.6), rigid offsets
 // through spec 6.4.
 //
-// Not yet: releases, springs, prescribed displacements, roll or reference
-// vectors (refused if present), C and L sections (props.js).
+// An angle bends in its principal axes (D11): the element is built in a
+// frame turned by alpha about x, and its forces are turned back. roll_deg
+// turns the section about the member's axis.
+//
+// Not yet: releases, springs, prescribed displacements, reference vectors
+// (refused if present).
 
 import { forcesAt } from './field.js';
 import { localAxes } from './axes.js';
@@ -106,6 +110,9 @@ const toEnds = (ei, ej, u) => [[0, ei], [6, ej]].flatMap(([o, e]) => {
 const toNodes = (ei, ej, f) => [[0, ei], [6, ej]].flatMap(([o, e]) => {
   const F = f.slice(o, o + 3), c = cross(e, F); return [...F, ...c.map((v, d) => f[o + 3 + d] + v)];
 });
+// The rows y, z of a frame turned by a about x, and local forces turned back.
+const turnFrame = (R, a) => { const c = Math.cos(a), s = Math.sin(a); return [R[0], R[1].map((v, d) => c * v + s * R[2][d]), R[2].map((v, d) => -s * R[1][d] + c * v)]; };
+const turnIn = (a, [x, y, z]) => { const c = Math.cos(a), s = Math.sin(a); return [x, c * y + s * z, -s * y + c * z]; };
 const back = (R, f) => [0, 3, 6, 9].flatMap(o => [0, 1, 2].map(c => R[0][c] * f[o] + R[1][c] * f[o + 1] + R[2][c] * f[o + 2]));
 
 export class AnalysisError extends Error {}
@@ -192,7 +199,7 @@ export function analyse(model, caseName) {
 
   const elems = [];
   for (const [id, e] of Object.entries(model.members)) {
-    for (const key of ['ref', 'roll_deg', 'release_i', 'release_j']) {
+    for (const key of ['ref', 'release_i', 'release_j']) {
       if (e[key] != null) throw new AnalysisError(`member ${id}: ${key} is not in the solver yet`);
     }
     const ei = e.offset_i ?? [0, 0, 0], ej = e.offset_j ?? [0, 0, 0];
@@ -203,16 +210,17 @@ export function analyse(model, caseName) {
     let p;
     try { p = sectionProps(sec); } catch (err) { throw new AnalysisError(`member ${id}: ${err.message}`); }
     const mat = materialOf(model, e, id);
-    const R = localAxes(a, b);
-    const k = localStiffness(L, mat.E, mat.G, p);
-    let kg = toGlobal(k, R);
+    const R = localAxes(a, b, null, (e.roll_deg ?? 0) * Math.PI / 180);
+    const al = p.alpha ?? 0, pe = al ? { ...p, Iy: p.I1, Iz: p.I2 } : p, Re = al ? turnFrame(R, al) : R;   // the element's own axes
+    const k = localStiffness(L, mat.E, mat.G, pe);
+    let kg = toGlobal(k, Re);
     if (e.offset_i || e.offset_j) {          // k_node = M^T k M, one side at a time (k is symmetric)
       const half = kg.map(row => toNodes(ei, ej, row));
       kg = Array.from({ length: 12 }, (_, c) => toNodes(ei, ej, half.map(row => row[c])));
     }
     const map = [...DOFS.map((_, d) => 6 * index.get(e.i) + d), ...DOFS.map((_, d) => 6 * index.get(e.j) + d)];
     for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) K[map[r]][map[c]] += kg[r][c];
-    elems.push({ id, e, L, R, k, p, map, ei, ej, E: mat.E, G: mat.G, material: mat.key });
+    elems.push({ id, e, L, R, Re, al, k, p, pe, map, ei, ej, E: mat.E, G: mat.G, material: mat.key });
   }
 
   // Loads.
@@ -230,8 +238,9 @@ export function analyse(model, caseName) {
   const loads = memberLoads(model, lc, elems);
   for (const x of elems) {
     if (!loads.has(x.id)) continue;
-    x.f0 = loadVector(x.L, x.E, x.G, x.p, loads.get(x.id));
-    toNodes(x.ei, x.ej, back(x.R, x.f0)).forEach((v, d) => { F[x.map[d]] += v; });
+    const w = loads.get(x.id), inw = v => (x.al ? turnIn(x.al, v) : v);
+    x.f0 = loadVector(x.L, x.E, x.G, x.pe, { q1: inw(w.q1), q2: inw(w.q2), points: w.points.map(([a, P]) => [a, inw(P)]) });
+    toNodes(x.ei, x.ej, back(x.Re, x.f0)).forEach((v, d) => { F[x.map[d]] += v; });
   }
 
   // Supports: partition into free and fixed (D10), fixed displacements 0.
@@ -262,7 +271,8 @@ export function analyse(model, caseName) {
   }
 
   const members = elems.map(x => {
-    const f = matVec(x.k, rotate(x.R, toEnds(x.ei, x.ej, x.map.map(i => u[i])))).map((v, d) => v - (x.f0?.[d] ?? 0));
+    const fe = matVec(x.k, rotate(x.Re, toEnds(x.ei, x.ej, x.map.map(i => u[i])))).map((v, d) => v - (x.f0?.[d] ?? 0));
+    const f = x.al ? [0, 3, 6, 9].flatMap(o => turnIn(-x.al, fe.slice(o, o + 3))) : fe;
     // Internal forces, tension and the usual right-hand senses positive:
     // end i = minus the end force on the member, end j = plus it.
     const at = (s, o) => ({ N: s * f[o], Vy: s * f[o + 1], Vz: s * f[o + 2], T: s * f[o + 3], My: s * f[o + 4], Mz: s * f[o + 5] });

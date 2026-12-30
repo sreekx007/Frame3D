@@ -202,8 +202,20 @@ def _everything():
     return m
 
 
-def test_python_equals_browser_solver_and_equilibrium():
+def _open_sections():
+    """The same frame with an angle, a channel and members turned about their axis."""
     m = _everything()
+    m['sections'].update(T={'shape': 'C', 'd': 0.3, 'b': 0.1, 'tf': 0.016, 'tw': 0.01},
+                         P={'shape': 'L', 'd': 0.2, 'b': 0.1, 't': 0.012})
+    m['members']['Tee']['roll_deg'] = 180
+    m['members']['Edge']['roll_deg'] = 90
+    m['members']['Arm']['roll_deg'] = 35
+    return m
+
+
+@pytest.mark.parametrize('build', [_everything, _open_sections])
+def test_python_equals_browser_solver_and_equilibrium(build):
+    m = build()
     py = analyse(m, 'LC')
     js = _js(f'import * as S from "{SOLVE_JS}";'
              f'process.stdout.write(JSON.stringify(S.analyse({json.dumps(m)}, "LC")));')
@@ -227,8 +239,9 @@ def test_python_equals_browser_solver_and_equilibrium():
     tee = next(x for x in py['members'] if x['id'] == 'Tee')
     from frame3d.model.axes import local_axes
     a, b = np.array(m['nodes']['C'], float), np.array(m['nodes']['D']) + [0, 0, -0.1]
-    lz = local_axes(a, b)[2][2]
-    ly = local_axes(np.array(m['nodes']['D'], float), np.array(m['nodes']['F'], float))[1][2]
+    roll = lambda k: np.radians(m['members'][k].get('roll_deg', 0))
+    lz = local_axes(a, b, roll=roll('Tee'))[2][2]
+    ly = local_axes(np.array(m['nodes']['D'], float), np.array(m['nodes']['F'], float), roll=roll('Edge'))[1][2]
     applied = -W * GRAV - 20e3 * arm + 17.5e3 * tee['L'] * lz + 12e3 * ly
     assert sum(r[2] for r in py['reactions'].values()) == pytest.approx(-applied, rel=1e-9)
 

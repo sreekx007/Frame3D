@@ -743,8 +743,10 @@ export function supportKind(fix) {
 }
 
 // What a member may carry besides its nodes and section: the part it stands
-// for, a display colour, and rigid offsets (spec 6.4).
-const extras = e => Object.fromEntries(['entity', 'color', 'offset_i', 'offset_j'].filter(k => e[k]).map(k => [k, e[k]]));
+// for, a display colour, rigid offsets (spec 6.4), and a turn about its own
+// axis in degrees.
+const rollOf = e => (e.roll_deg ?? 0) * Math.PI / 180;
+const extras = e => Object.fromEntries(['entity', 'color', 'offset_i', 'offset_j', 'roll_deg'].filter(k => e[k]).map(k => [k, e[k]]));
 
 // The same bundle frame3d/viz/preview.py builds from the same model --
 // pinned by frame3d/tests/test_editor_parity.py.
@@ -762,7 +764,7 @@ export function toBundle(model) {
     const a = from(e.i, e.offset_i), b = from(e.j, e.offset_j);
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     return { id, i: e.i, j: e.j, section: secIds.indexOf(e.section), length: L,
-             frame: localAxes(a, b), stations: [0, L], ...extras(e) };
+             frame: localAxes(a, b, null, rollOf(e)), stations: [0, L], ...extras(e) };
   });
   const supports = Object.entries(model.supports).map(([node, s]) =>
     ({ node, fix: [...s.fix], kind: supportKind(s.fix), ...(s.name ? { name: s.name } : {}) }));
@@ -777,9 +779,9 @@ export function toBundle(model) {
 }
 
 // Back from a bundle, to edit a model that came from a file. The grid is
-// rebuilt from the node coordinates. Members keep their section; roll and
+// rebuilt from the node coordinates. Members keep their section and roll_deg;
 // reference vectors are not editable yet, so a member whose frame is not
-// the default is reported rather than silently straightened.
+// the expected one is reported rather than silently straightened.
 export function fromBundle(raw) {
   const m = emptyModel(raw.model?.title || 'Imported frame');
   m.sections = Object.fromEntries(raw.sections.map(s => [s.id, { shape: s.shape, ...s.params }]));
@@ -789,7 +791,7 @@ export function fromBundle(raw) {
     m.members[e.id] = { i: e.i, j: e.j, section: raw.sections[e.section].id,
                         ...extras(e) };
     const from = (n, o) => (o ? m.nodes[n].map((v, c) => v + o[c]) : m.nodes[n]);
-    const def = localAxes(from(e.i, e.offset_i), from(e.j, e.offset_j));
+    const def = localAxes(from(e.i, e.offset_i), from(e.j, e.offset_j), null, rollOf(e));
     if (!def.every((r, a) => r.every((c, b) => Math.abs(c - e.frame[a][b]) < 1e-9))) {
       warnings.push(`${e.id}: has a roll or reference vector, which the editor does not keep yet`);
     }

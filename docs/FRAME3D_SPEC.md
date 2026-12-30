@@ -190,7 +190,7 @@ its local frame by α_p about x, builds an uncoupled stiffness there, and
 transforms back. End forces, diagrams and stresses are **reported in the
 user's geometric local axes**, so the orientation the user gave is the one
 the results are expressed in. For doubly symmetric sections α_p = 0 and
-nothing happens.
+nothing happens. Built for `L` in both solvers (31 December 2026).
 
 ### 4.4 DOF order and signs
 
@@ -934,7 +934,7 @@ moment curve that falls between two stations is missed by at most
 w (L/40)² / 2, under 0.3 % of wL²/8.
 
 Refused with a message, not ignored: releases, roll and reference
-vectors, springs, prescribed displacements, C and L sections.
+vectors, springs, prescribed displacements.
 
 #### 8.7.2 Section properties for the solver (`props.js`, `frame3d/section/props.py`)
 

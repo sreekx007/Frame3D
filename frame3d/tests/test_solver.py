@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from frame3d.section.props import section_props
+from frame3d.section.props import bending_stress, section_props
 from frame3d.solve.static import DOFS, AnalysisError, analyse
 
 REPO = Path(__file__).resolve().parents[2]
@@ -62,7 +62,64 @@ def test_refusals():
     with pytest.raises(AnalysisError, match='no load case'):
         analyse(m, 'nope')
     with pytest.raises(ValueError, match='not in the solver yet'):
-        analyse({**m, 'sections': {'S': {'shape': 'L', 'd': .1, 'b': .1, 't': .01}}}, 'LC')
+        analyse({**m, 'sections': {'S': {'shape': 'Z', 'd': .1, 'b': .1, 't': .01}}}, 'LC')
+
+
+def _grid(sec, n=400):
+    """Area, second moments and centroid by adding up small squares of the outline's parts."""
+    if sec['shape'] == 'L':
+        rects = [(0, sec['b'], 0, sec['t']), (0, sec['t'], sec['t'], sec['d'])]
+    else:
+        d, b, tf, tw = sec['d'], sec['b'], sec['tf'], sec['tw']
+        rects = [(0, b, 0, tf), (0, b, d - tf, d), (0, tw, tf, d - tf)]
+    A = Sy = Sz = Iy = Iz = Iyz = 0.0
+    for y0, y1, z0, z1 in rects:
+        y = [y0 + (k + .5) * (y1 - y0) / n for k in range(n)]
+        z = [z0 + (k + .5) * (z1 - z0) / n for k in range(n)]
+        a = (y1 - y0) * (z1 - z0) / n
+        A += a * n
+        Sy += a * sum(y); Sz += a * sum(z)
+        Iz += a * sum(v * v for v in y); Iy += a * sum(v * v for v in z)
+        Iyz += a / n * sum(y) * sum(z)
+    yc, zc = Sy / A, Sz / A
+    return A, Iy - A * zc**2, Iz - A * yc**2, Iyz - A * yc * zc
+
+
+@pytest.mark.parametrize('sec', [
+    {'shape': 'L', 'd': .2, 'b': .1, 't': .012}, {'shape': 'L', 'd': .15, 'b': .15, 't': .015},
+    {'shape': 'C', 'd': .3, 'b': .1, 'tf': .016, 'tw': .01}])
+def test_angle_and_channel_properties(sec):
+    p, (A, Iy, Iz, Iyz) = section_props(sec), _grid(sec)
+    assert (p.A, p.Iy, p.Iz) == pytest.approx((A, Iy, Iz), rel=1e-4)
+    assert p.Iyz == pytest.approx(Iyz, rel=1e-4, abs=1e-12)
+    if sec['shape'] == 'L':
+        assert p.I1 + p.I2 == pytest.approx(p.Iy + p.Iz)
+        assert p.I1 * p.I2 == pytest.approx(p.Iy * p.Iz - p.Iyz**2)
+
+
+def test_angle_cantilever_bends_both_ways():
+    """An angle under a load along z also moves along y: u = P L^3 / 3E times the inverse of the inertia tensor."""
+    sec, E, L, P = {'shape': 'L', 'd': .2, 'b': .1, 't': .012}, 210e9, 20.0, 1e3
+    p = section_props(sec)
+    r = analyse(_cantilever([L, 0, 0], F=(0, 0, -P), sec=sec), 'LC')
+    D = p.Iy * p.Iz - p.Iyz**2
+    # Curvatures from My = P x, Mz = 0: w'' ~ Iz / D, v'' ~ -Iyz / D
+    assert r['displacements']['B'][2] == pytest.approx(-P * L**3 / (3 * E) * p.Iz / D, rel=2e-3)
+    assert r['displacements']['B'][1] == pytest.approx(P * L**3 / (3 * E) * p.Iyz / D, rel=2e-3)
+    ends = r['members'][0]['ends']['i']
+    assert (abs(ends['My']), ends['Mz']) == pytest.approx((P * L, 0), abs=1e-6)
+    s = [((ends['My'] * p.Iz) * z - (ends['My'] * p.Iyz) * y) / D for y, z in p.pts]
+    assert r['members'][0]['stress']['i']['sigma'] == pytest.approx(max(map(abs, s)))
+    # The stress of the outer points gives the moments back: no net force at the centroid.
+    assert bending_stress(p, P * L, 0, 0, 0) == 0
+
+
+def test_roll_turns_the_section():
+    I = {'shape': 'I', 'd': .3, 'b': .15, 'tf': .01, 'tw': .007}
+    p, L, P, E = section_props(I), 30.0, 1e3, 210e9
+    m = _cantilever([L, 0, 0], F=(0, 0, -P), sec=I)
+    m['members']['M1']['roll_deg'] = 90
+    assert analyse(m, 'LC')['displacements']['B'][2] == pytest.approx(-P * L**3 / (3 * E * p.Iz), rel=1e-3)
 
 
 def _js(script: str):

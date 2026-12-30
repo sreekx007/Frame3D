@@ -12,13 +12,17 @@ A, Iy, Iz are exact for the sharp-cornered outlines of
 frame3d/section/outline.py. J and the shear areas are the usual
 engineering formulas -- Bredt for closed boxes, sum of b t^3 / 3 for the
 open I, plate shear areas -- not exact; sectionproperties (F2) replaces
-them and V9 compares. C and L are refused: shear centre off the centroid,
-and L's principal axes are not y, z (D11).
+them and V9 compares.
+
+C and L: loads are taken to act through the shear centre (spec 5.5), and
+warping is left out. L has Iyz != 0: alpha is the angle from y, z to its
+principal axes and I1, I2 are the second moments about them (D11). The
+element bends in those axes; forces and stresses stay in y, z.
 
 T and LP are strips of plate with a skirt under them (D20). LP is an angle,
 but one leg is part of a wide plate that stops it from bending sideways, so
 it bends about the axis parallel to the plate: Iyz is left out on purpose.
-A free angle is a different thing, and stays refused.
+A free angle is L.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'T', 'LP')
+SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP')
 
 
 @dataclass(frozen=True)
@@ -39,11 +43,15 @@ class Props:
     Asy: float
     Asz: float
     Wt: float            # torsion: tau = T / Wt
-    fibre: str           # 'corners' (box, I), 'round' (pipe) or 'points' (T, LP)
+    fibre: str           # 'corners' (box, I), 'round' (pipe) or 'points' (C, L, T, LP)
     ymax: float = 0.0
     zmax: float = 0.0
     r: float = 0.0
     pts: tuple = ()      # (y, z) of the extreme corners, for 'points'
+    Iyz: float = 0.0     # L only, with its principal axes
+    alpha: float = 0.0
+    I1: float = 0.0
+    I2: float = 0.0
 
 
 def _strip(shape, d, b, tf, tw) -> Props:
@@ -63,6 +71,48 @@ def _strip(shape, d, b, tf, tw) -> Props:
     return Props(shape, A=A, Iy=Iy, Iz=Iz, J=J,
                  Asy=5 / 6 * b * tf, Asz=(d - tf / 2) * tw,
                  Wt=J / max(tf, tw), fibre='points', pts=pts)
+
+
+def _channel(d, b, tf, tw) -> Props:
+    """Web tw at the -y side, flanges b x tf towards +y."""
+    h = d - 2 * tf
+    A1, A2 = 2 * b * tf, h * tw
+    A = A1 + A2
+    yc = (A1 * b / 2 + A2 * tw / 2) / A
+    J = (2 * b * tf**3 + (d - tf) * tw**3) / 3
+    return Props('C', A=A, Iy=(b * d**3 - (b - tw) * h**3) / 12,
+                 Iz=(2 * tf * b**3 / 12 + A1 * (b / 2 - yc)**2
+                     + h * tw**3 / 12 + A2 * (tw / 2 - yc)**2),
+                 J=J, Asy=5 / 6 * A1, Asz=(d - tf) * tw, Wt=J / max(tf, tw), fibre='points',
+                 pts=((-yc, -d / 2), (b - yc, -d / 2), (b - yc, d / 2), (-yc, d / 2)))
+
+
+def _angle(d, b, t) -> Props:
+    """Legs b along +y and d along +z from the outer corner."""
+    h = d - t
+    A1, A2 = b * t, h * t
+    A = A1 + A2
+    y1, z1, y2, z2 = b / 2, t / 2, t / 2, t + h / 2
+    yc, zc = (A1 * y1 + A2 * y2) / A, (A1 * z1 + A2 * z2) / A
+    Iy = b * t**3 / 12 + A1 * (z1 - zc)**2 + t * h**3 / 12 + A2 * (z2 - zc)**2
+    Iz = t * b**3 / 12 + A1 * (y1 - yc)**2 + h * t**3 / 12 + A2 * (y2 - yc)**2
+    Iyz = A1 * (y1 - yc) * (z1 - zc) + A2 * (y2 - yc) * (z2 - zc)
+    alpha = 0.5 * math.atan2(2 * Iyz, Iz - Iy)
+    c, s = math.cos(alpha), math.sin(alpha)
+    J, As = (b + d - t) * t**3 / 3, 5 / 12 * A      # half of the area each way
+    return Props('L', A=A, Iy=Iy, Iz=Iz, Iyz=Iyz, alpha=alpha,
+                 I1=c * c * Iy - 2 * c * s * Iyz + s * s * Iz,
+                 I2=s * s * Iy + 2 * c * s * Iyz + c * c * Iz,
+                 J=J, Asy=As, Asz=As, Wt=J / t, fibre='points',
+                 pts=tuple((y - yc, z - zc) for y, z in ((0, 0), (b, 0), (b, t), (t, d), (0, d))))
+
+
+def bending_stress(p: Props, My: float, Mz: float, y: float, z: float) -> float:
+    """Normal stress from My, Mz at (y, z); My z / Iy - Mz y / Iz when Iyz = 0."""
+    if not p.Iyz:
+        return My * z / p.Iy - Mz * y / p.Iz
+    D = p.Iy * p.Iz - p.Iyz**2
+    return ((My * p.Iz + Mz * p.Iyz) * z - (Mz * p.Iy + My * p.Iyz) * y) / D
 
 
 def _rhs(shape, d, b, tf, tw) -> Props:
@@ -103,10 +153,13 @@ def section_props(sec: dict) -> Props:
                      Iz=(2 * tf * b**3 + hw * tw**3) / 12,
                      J=J, Asy=5 / 6 * 2 * b * tf, Asz=(d - tf) * tw,
                      Wt=J / max(tf, tw), fibre='corners', ymax=b / 2, zmax=d / 2)
+    if shape == 'C':
+        return _channel(sec['d'], sec['b'], sec['tf'], sec['tw'])
+    if shape == 'L':
+        return _angle(sec['d'], sec['b'], sec['t'])
     if shape in ('T', 'LP'):
         return _strip(shape, sec['d'], sec['b'], sec['tf'], sec['tw'])
-    raise ValueError(f'{shape} sections are not in the solver yet (shear centre / '
-                     f'principal axes); use {", ".join(SOLVER_SHAPES)}')
+    raise ValueError(f'{shape} sections are not in the solver yet; use {", ".join(SOLVER_SHAPES)}')
 
 
 def end_stress(p: Props, N: float, T: float, My: float, Mz: float) -> dict:
@@ -118,6 +171,6 @@ def end_stress(p: Props, N: float, T: float, My: float, Mz: float) -> dict:
         s = abs(N) / p.A + math.hypot(My, Mz) * p.r / p.Iy
     else:
         pts = p.pts or [(y, z) for y in (-p.ymax, p.ymax) for z in (-p.zmax, p.zmax)]
-        s = max(abs(N / p.A + My * z / p.Iy - Mz * y / p.Iz) for y, z in pts)
+        s = max(abs(N / p.A + bending_stress(p, My, Mz, y, z)) for y, z in pts)
     tau = abs(T) / p.Wt
     return {'sigma': s, 'tau': tau, 'vm': math.sqrt(s * s + 3 * tau * tau)}

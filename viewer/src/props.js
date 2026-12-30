@@ -12,20 +12,24 @@
 // along y and z.
 //
 // These are the closed forms of the shapes the editor offers to the solver
-// (RHS, SHS, CHS, I). Exact for A, Iy, Iz of the sharp-cornered outlines
+// (RHS, SHS, CHS, I, C, L). Exact for A, Iy, Iz of the sharp-cornered outlines
 // the viewer draws. J and the shear areas are the usual engineering
 // formulas -- Bredt for closed boxes, sum of b t^3 / 3 for the open I,
 // plate shear areas -- and are not exact. sectionproperties (F2) replaces
-// them later; V9 will compare. C and L are refused: their shear centre is
-// off the centroid and L's principal axes are not y, z (D11), which the
-// element does not yet represent.
+// them later; V9 will compare.
+//
+// C and L: loads are taken to act through the shear centre (spec 5.5), so
+// the twist a load through the centroid would add is not in the result, and
+// neither is warping. L has Iyz != 0: alpha is the angle from y, z to its
+// principal axes and I1, I2 are the second moments about them (D11). The
+// element bends in those axes; forces and stresses stay in y, z.
 //
 // T and LP are strips of plate with a skirt under them (D20). LP is an
 // angle, but one leg is part of a wide plate that stops it from bending
 // sideways, so it bends about the axis parallel to the plate: Iyz is left
-// out on purpose. A free angle is a different thing, and stays refused.
+// out on purpose. A free angle is L.
 
-export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'T', 'LP'];
+export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP'];
 
 function rhsProps(d, b, tf, tw) {
   const hi = d - 2 * tf, bi = b - 2 * tw;
@@ -58,6 +62,43 @@ function stripProps(shape, { d, b, tf, tw }) {
            pts: [[-b / 2, d], [b / 2, d], [y2 - tw / 2, 0], [y2 + tw / 2, 0]].map(([y, z]) => [y - yc, z - zc]) };
 }
 
+// Channel: web tw at the -y side, flanges b x tf towards +y.
+function channelProps({ d, b, tf, tw }) {
+  const h = d - 2 * tf, A1 = 2 * b * tf, A2 = h * tw, A = A1 + A2;
+  const yc = (A1 * b / 2 + A2 * tw / 2) / A;
+  const Iy = (b * d ** 3 - (b - tw) * h ** 3) / 12;
+  const Iz = 2 * tf * b ** 3 / 12 + A1 * (b / 2 - yc) ** 2 + h * tw ** 3 / 12 + A2 * (tw / 2 - yc) ** 2;
+  const J = (2 * b * tf ** 3 + (d - tf) * tw ** 3) / 3;
+  return { shape: 'C', A, Iy, Iz, J, Asy: 5 / 6 * A1, Asz: (d - tf) * tw, Wt: J / Math.max(tf, tw),
+           fibre: 'points', pts: [[-yc, -d / 2], [b - yc, -d / 2], [b - yc, d / 2], [-yc, d / 2]] };
+}
+
+// Angle: legs b along +y and d along +z from the outer corner.
+function angleProps({ d, b, t }) {
+  const h = d - t, A1 = b * t, A2 = h * t, A = A1 + A2;
+  const y1 = b / 2, z1 = t / 2, y2 = t / 2, z2 = t + h / 2;
+  const yc = (A1 * y1 + A2 * y2) / A, zc = (A1 * z1 + A2 * z2) / A;
+  const Iy = b * t ** 3 / 12 + A1 * (z1 - zc) ** 2 + t * h ** 3 / 12 + A2 * (z2 - zc) ** 2;
+  const Iz = t * b ** 3 / 12 + A1 * (y1 - yc) ** 2 + h * t ** 3 / 12 + A2 * (y2 - yc) ** 2;
+  const Iyz = A1 * (y1 - yc) * (z1 - zc) + A2 * (y2 - yc) * (z2 - zc);
+  const alpha = 0.5 * Math.atan2(2 * Iyz, Iz - Iy), c = Math.cos(alpha), s = Math.sin(alpha);
+  const J = (b + d - t) * t ** 3 / 3, As = 5 / 12 * A;     // half of the area each way
+  return { shape: 'L', A, Iy, Iz, Iyz, alpha,
+           I1: c * c * Iy - 2 * c * s * Iyz + s * s * Iz, I2: s * s * Iy + 2 * c * s * Iyz + c * c * Iz,
+           J, Asy: As, Asz: As, Wt: J / t, fibre: 'points',
+           pts: [[0, 0], [b, 0], [b, t], [t, d], [0, d]].map(([y, z]) => [y - yc, z - zc]) };
+}
+
+// Normal stress from My, Mz at (y, z), for any section: the plane of stress
+// a + by y + bz z whose moments are My and Mz. My z / Iy - Mz y / Iz when
+// Iyz = 0.
+export function bendingStress(p, My, Mz, y, z) {
+  const Iyz = p.Iyz ?? 0;
+  if (!Iyz) return My * z / p.Iy - Mz * y / p.Iz;
+  const D = p.Iy * p.Iz - Iyz * Iyz;
+  return ((My * p.Iz + Mz * Iyz) * z - (Mz * p.Iy + My * Iyz) * y) / D;
+}
+
 export function sectionProps(sec) {
   const { shape } = sec;
   if (shape === 'RHS') {
@@ -82,13 +123,15 @@ export function sectionProps(sec) {
              Asy: 5 / 6 * 2 * b * tf, Asz: (d - tf) * tw,
              Wt: J / Math.max(tf, tw), fibre: 'corners', ymax: b / 2, zmax: d / 2 };
   }
+  if (shape === 'C') return channelProps(sec);
+  if (shape === 'L') return angleProps(sec);
   if (shape === 'T' || shape === 'LP') return stripProps(shape, sec);
-  throw new Error(`${shape} sections are not in the solver yet (shear centre / principal axes); use ${SOLVER_SHAPES.join(', ')}`);
+  throw new Error(`${shape} sections are not in the solver yet; use ${SOLVER_SHAPES.join(', ')}`);
 }
 
 // Largest |normal stress| over the section for internal forces N, My, Mz:
-// sigma = N/A + My z / Iy - Mz y / Iz, at the four outline corners of a
-// box or I, or round the outside of a pipe. Torsional shear tau = T / Wt.
+// sigma = N/A + bendingStress, at the four outline corners of a
+// box or I (the outer points of C, L, T, LP), or round the outside of a pipe. Torsional shear tau = T / Wt.
 // Von Mises of the two together, sqrt(s^2 + 3 t^2) -- conservative, as the
 // largest sigma and tau need not be at the same point; shear from Vy, Vz
 // is not included.
@@ -99,7 +142,7 @@ export function endStress(p, { N, T, My, Mz }) {
   } else {
     s = 0;
     for (const [y, z] of p.pts ?? [-p.ymax, p.ymax].flatMap(a => [-p.zmax, p.zmax].map(b => [a, b]))) {
-      s = Math.max(s, Math.abs(N / p.A + My * z / p.Iy - Mz * y / p.Iz));
+      s = Math.max(s, Math.abs(N / p.A + bendingStress(p, My, Mz, y, z)));
     }
   }
   const tau = Math.abs(T) / p.Wt;

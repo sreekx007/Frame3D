@@ -9,7 +9,7 @@
 // Beam-theory stress, not the D12 section-FE superposition (that comes
 // with F2 / sectionproperties and replaces pointStress here):
 //
-//   sigma_x(s, y, z) = N/A + My(s) z / Iy - Mz(s) y / Iz
+//   sigma_x(s, y, z) = N/A + My(s) z / Iy - Mz(s) y / Iz   (with Iyz for L)
 //
 // with the forces at s from the end values and the loads on the member
 // (forcesAt; linear when there are none). Torsional shear
@@ -17,6 +17,8 @@
 // sqrt(sigma_x^2 + 3 tau^2) -- the same simplifications as the solver's
 // end stresses (props.js endStress), so the contour's peak equals the
 // table's sigma_vm. Shear from Vy, Vz is not included.
+
+import { bendingStress } from './props.js';
 
 // Internal forces at distance x from end i, from the forces at end i and the
 // loads up to x.
@@ -41,7 +43,7 @@ export const CONTOURS = {
 export function pointStress(p, ends, t, y, z, kind, span = null) {
   const a = ends.i, b = ends.j, v = span?.loads ? forcesAt(ends, span.loads, span.L, t * span.L) : null;
   const lerp = k => (v ? v[k] : (1 - t) * a[k] + t * b[k]);
-  const sx = lerp('N') / p.A + lerp('My') * z / p.Iy - lerp('Mz') * y / p.Iz;
+  const sx = lerp('N') / p.A + bendingStress(p, lerp('My'), lerp('Mz'), y, z);
   if (kind === 'sx') return sx;
   const tau = Math.abs(lerp('T')) / p.Wt;
   return Math.sqrt(sx * sx + 3 * tau * tau);

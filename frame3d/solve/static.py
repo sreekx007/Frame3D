@@ -8,13 +8,16 @@ layer of spec 6.3 replaces it when models grow.
 Supports by partition (D10): fixed DOFs are removed, reactions are
 K u - F at them, so they are exact. Member loads (uniform, linear, point)
 and self-weight enter through their work-equivalent nodal forces (spec 6.5,
-6.6); rigid offsets through spec 6.4. Not yet: releases, springs,
-prescribed displacements, roll / reference vectors (refused).
+6.6); rigid offsets through spec 6.4. An angle bends in its principal axes
+(D11): the element's frame is turned by alpha about x and its forces are
+turned back. Not yet: releases, springs, prescribed displacements,
+reference vectors (refused).
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -24,8 +27,13 @@ from frame3d.model.axes import local_axes
 from frame3d.section.props import end_stress, section_props
 
 DOFS = ('ux', 'uy', 'uz', 'rx', 'ry', 'rz')
-_NOT_YET = ('ref', 'roll_deg', 'release_i', 'release_j')
+_NOT_YET = ('ref', 'release_i', 'release_j')
 STATIONS = 20        # a loaded member is searched for its worst stress at L/20 steps
+
+
+def _turn(a) -> np.ndarray:
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
 
 
 class AnalysisError(ValueError):
@@ -105,13 +113,15 @@ def analyse(model: dict, case: str) -> dict:
         L = float(np.linalg.norm(b - a))
         p = section_props(model['sections'][e['section']])
         mkey, E, G = _material(model, e, mid)
-        R = local_axes(a, b)
-        k = local_stiffness(L, E, G, p)
-        T = transform(R) @ offset_matrix(ei, ej)
+        R = local_axes(a, b, roll=math.radians(e.get('roll_deg') or 0))
+        t = _turn(p.alpha)                      # y, z to the element's own axes
+        pe = replace(p, Iy=p.I1, Iz=p.I2) if p.alpha else p
+        k = local_stiffness(L, E, G, pe)
+        T = transform(t @ R) @ offset_matrix(ei, ej)
         dofs = [6 * index[e['i']] + d for d in range(6)] + \
                [6 * index[e['j']] + d for d in range(6)]
         K[np.ix_(dofs, dofs)] += T.T @ k @ T
-        elems.append({'id': mid, 'L': L, 'R': R, 'T': T, 'k': k, 'p': p, 'dofs': dofs,
+        elems.append({'id': mid, 'L': L, 'R': R, 'T': T, 'k': k, 'p': p, 'pe': pe, 't': t, 'dofs': dofs,
                       'material': mkey, 'E': E, 'G': G})
 
     lc = (model.get('load_cases') or {}).get(case)
@@ -129,7 +139,9 @@ def analyse(model: dict, case: str) -> dict:
     loads = _member_loads(model, case, lc, elems)
     for x in elems:
         if x['id'] in loads:
-            x['f0'] = load_vector(x['L'], x['E'], x['G'], x['p'], loads[x['id']])
+            w, t = loads[x['id']], x['t']
+            x['f0'] = load_vector(x['L'], x['E'], x['G'], x['pe'], {
+                'q1': t @ w['q1'], 'q2': t @ w['q2'], 'points': [(a, t @ np.asarray(P)) for a, P in w['points']]})
             F[x['dofs']] += x['T'].T @ x['f0']
 
     fixed = np.zeros(nd, bool)
@@ -157,7 +169,7 @@ def analyse(model: dict, case: str) -> dict:
     members = []
     for x in elems:
         L, p, ml = x['L'], x['p'], loads.get(x['id'])
-        f = x['k'] @ (x['T'] @ u[x['dofs']]) - x.get('f0', 0)
+        f = transform(x['t']).T @ (x['k'] @ (x['T'] @ u[x['dofs']]) - x.get('f0', 0))
         ends = {}
         for end, s, o in (('i', -1, 0), ('j', 1, 6)):
             ends[end] = dict(zip(('N', 'Vy', 'Vz', 'T', 'My', 'Mz'),

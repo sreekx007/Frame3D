@@ -37,7 +37,7 @@ test('section properties: RHS 600x300x20 by hand', () => {
   near(c.A, Math.PI / 4 * (0.61 ** 2 - 0.56 ** 2)); near(c.J, 2 * c.Iy);
   const i = P.sectionProps({ shape: 'I', d: 0.61, b: 0.23, tf: 0.02, tw: 0.012 });
   near(i.A, 2 * 0.23 * 0.02 + 0.57 * 0.012);
-  assert.throws(() => P.sectionProps({ shape: 'L', d: 0.1, b: 0.1, t: 0.01 }), /not in the solver yet/);
+  assert.throws(() => P.sectionProps({ shape: 'Z', d: 0.1, b: 0.1, t: 0.01 }), /not in the solver yet/);
 });
 
 test('cantilever along X, tip load -Z: bending + shear deflection, reactions', () => {
