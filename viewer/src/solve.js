@@ -13,10 +13,14 @@
 // DOF order per node: ux uy uz rx ry rz (global). Element order: node i
 // then node j, each in that order, in LOCAL axes (spec 4.4).
 //
-// Not yet: member loads, self-weight, releases, offsets, springs,
-// prescribed displacements, roll or reference vectors (refused if
-// present), C and L sections (props.js).
+// Loads along members (uniform, linear, point) and self-weight enter
+// through their work-equivalent nodal forces (spec 6.5, 6.6), rigid offsets
+// through spec 6.4.
+//
+// Not yet: releases, springs, prescribed displacements, roll or reference
+// vectors (refused if present), C and L sections (props.js).
 
+import { forcesAt } from './field.js';
 import { localAxes } from './axes.js';
 import { sectionProps, endStress } from './props.js';
 
@@ -59,9 +63,79 @@ function toGlobal(k, R) {
     let s = 0; for (let c = 0; c < 12; c++) { const t = T(c, a); if (t) s += t * kt[c][b]; } return s;
   }));
 }
+// Exact Timoshenko shape functions for (v1, theta1, v2, theta2) at t = x / L.
+export function shape(t, L, phi) {
+  const m = 1 / (1 + phi), b = phi / 2 * (t - t * t);
+  return [m * (1 - 3 * t * t + 2 * t ** 3 + phi * (1 - t)), L * m * (t - 2 * t * t + t ** 3 + b),
+          m * (3 * t * t - 2 * t ** 3 + phi * t), L * m * (-t * t + t ** 3 - b)];
+}
+
+// Four-point Gauss-Legendre on [0, 1]: exact for a linear load on these shapes.
+const GAUSS = [[-0.8611363115940526, 0.34785484513745385], [-0.33998104358485626, 0.6521451548625461],
+               [0.33998104358485626, 0.6521451548625461], [0.8611363115940526, 0.34785484513745385]].map(([x, w]) => [(1 + x) / 2, w / 2]);
+
+// Work-equivalent nodal forces, local axes, of the loads on a member:
+// { q1, q2, points: [[a, P], ...] }, q in N/m at ends i and j and linear
+// between, P in N at distance a from i. Minus the fixed-end forces.
+export function loadVector(L, E, G, p, { q1, q2, points }) {
+  const f = new Array(12).fill(0);
+  const py = 12 * E * p.Iz / (G * p.Asy * L * L), pz = 12 * E * p.Iy / (G * p.Asz * L * L);
+  const add = (t, P) => {
+    f[0] += (1 - t) * P[0]; f[6] += t * P[0];
+    const a = shape(t, L, py), b = shape(t, L, pz);
+    [1, 5, 7, 11].forEach((d, k) => { f[d] += a[k] * P[1]; });
+    [2, 4, 8, 10].forEach((d, k) => { f[d] += (k % 2 ? -1 : 1) * b[k] * P[2]; });
+  };
+  for (const [t, w] of GAUSS) add(t, [0, 1, 2].map(c => (q1[c] + (q2[c] - q1[c]) * t) * w * L));
+  for (const [a, P] of points) add(a / L, P);
+  return f;
+}
+
+// Steps in which a loaded member is searched for its worst stress.
+export const STATIONS = 20;
+
 const rotate = (R, u) => [0, 3, 6, 9].flatMap(o => R.map(r => r[0] * u[o] + r[1] * u[o + 1] + r[2] * u[o + 2]));
 
+// Displacements at the flexible ends (global axes) from those of the nodes,
+// for rigid offsets ei, ej from node to flexible end; and the transpose, for
+// forces.
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const toEnds = (ei, ej, u) => [[0, ei], [6, ej]].flatMap(([o, e]) => {
+  const r = u.slice(o + 3, o + 6), c = cross(r, e); return [...c.map((v, d) => u[o + d] + v), ...r];
+});
+const toNodes = (ei, ej, f) => [[0, ei], [6, ej]].flatMap(([o, e]) => {
+  const F = f.slice(o, o + 3), c = cross(e, F); return [...F, ...c.map((v, d) => f[o + 3 + d] + v)];
+});
+const back = (R, f) => [0, 3, 6, 9].flatMap(o => [0, 1, 2].map(c => R[0][c] * f[o] + R[1][c] * f[o + 1] + R[2][c] * f[o + 2]));
+
 export class AnalysisError extends Error {}
+
+// Loads on each member in its local axes, for loadVector().
+function memberLoads(model, lc, elems) {
+  const out = new Map(), byId = new Map(elems.map(x => [x.id, x]));
+  const entry = id => { if (!out.has(id)) out.set(id, { q1: [0, 0, 0], q2: [0, 0, 0], points: [] }); return out.get(id); };
+  const plus = (a, k, n) => { for (let c = 0; c < 3; c++) a[c] += k * n[c]; };
+  const local = (R, v) => R.map(r => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  if (lc.self_weight) for (const x of elems) {
+    const rho = model.materials[x.material].rho;
+    if (!rho) throw new AnalysisError(`self-weight: material ${x.material} needs rho`);
+    const q = local(x.R, lc.self_weight.g), e = entry(x.id); plus(e.q1, rho * x.p.A, q); plus(e.q2, rho * x.p.A, q);
+  }
+  for (const l of lc.member ?? []) {
+    const x = byId.get(l.member);
+    if (!x) throw new AnalysisError(`load on unknown member ${l.member}`);
+    const [frame, axis] = String(l.dir).split('_'), c = 'xyz'.indexOf((axis ?? '-').toLowerCase());
+    if (!['global', 'local'].includes(frame) || c < 0) throw new AnalysisError(`member load: dir ${l.dir} is not global_X..Z or local_x..z`);
+    const unit = [0, 1, 2].map(d => (d === c ? 1 : 0)), n = frame === 'global' ? local(x.R, unit) : unit, e = entry(l.member);
+    if (l.type === 'udl') { plus(e.q1, l.w, n); plus(e.q2, l.w, n); }
+    else if (l.type === 'linear') { plus(e.q1, l.w1, n); plus(e.q2, l.w2, n); }
+    else if (l.type === 'point') {
+      if (!(l.a >= 0 && l.a <= x.L * (1 + 1e-9))) throw new AnalysisError(`point load on ${l.member}: a = ${l.a} is outside its length`);
+      e.points.push([l.a, n.map(v => v * l.P)]);
+    } else throw new AnalysisError(`member load type ${l.type} is not in the solver yet`);
+  }
+  return out;
+}
 
 // The material a member uses: its own, or the model's only one.
 function materialOf(model, e, id) {
@@ -118,10 +192,11 @@ export function analyse(model, caseName) {
 
   const elems = [];
   for (const [id, e] of Object.entries(model.members)) {
-    for (const key of ['ref', 'roll_deg', 'release_i', 'release_j', 'offset_i', 'offset_j']) {
+    for (const key of ['ref', 'roll_deg', 'release_i', 'release_j']) {
       if (e[key] != null) throw new AnalysisError(`member ${id}: ${key} is not in the solver yet`);
     }
-    const a = model.nodes[e.i], b = model.nodes[e.j];
+    const ei = e.offset_i ?? [0, 0, 0], ej = e.offset_j ?? [0, 0, 0];
+    const a = model.nodes[e.i].map((v, d) => v + ei[d]), b = model.nodes[e.j].map((v, d) => v + ej[d]);
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const sec = model.sections[e.section];
     if (!sec) throw new AnalysisError(`member ${id}: unknown section ${e.section}`);
@@ -130,22 +205,33 @@ export function analyse(model, caseName) {
     const mat = materialOf(model, e, id);
     const R = localAxes(a, b);
     const k = localStiffness(L, mat.E, mat.G, p);
-    const kg = toGlobal(k, R);
+    let kg = toGlobal(k, R);
+    if (e.offset_i || e.offset_j) {          // k_node = M^T k M, one side at a time (k is symmetric)
+      const half = kg.map(row => toNodes(ei, ej, row));
+      kg = Array.from({ length: 12 }, (_, c) => toNodes(ei, ej, half.map(row => row[c])));
+    }
     const map = [...DOFS.map((_, d) => 6 * index.get(e.i) + d), ...DOFS.map((_, d) => 6 * index.get(e.j) + d)];
     for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) K[map[r]][map[c]] += kg[r][c];
-    elems.push({ id, e, L, R, k, p, map, material: mat.key });
+    elems.push({ id, e, L, R, k, p, map, ei, ej, E: mat.E, G: mat.G, material: mat.key });
   }
 
   // Loads.
   const F = new Array(nd).fill(0);
   const lc = model.load_cases?.[caseName];
   if (!lc) throw new AnalysisError(`no load case "${caseName}"`);
-  for (const key of Object.keys(lc)) if (key !== 'nodal') throw new AnalysisError(`load case "${caseName}": ${key} loads are not in the solver yet`);
+  for (const key of Object.keys(lc)) if (!['nodal', 'member', 'self_weight'].includes(key)) throw new AnalysisError(`load case "${caseName}": ${key} loads are not in the solver yet`);
   for (const l of lc.nodal ?? []) {
     if (!index.has(l.node)) throw new AnalysisError(`load at unknown node ${l.node}`);
     const o = 6 * index.get(l.node);
     (l.F ?? [0, 0, 0]).forEach((v, d) => { F[o + d] += v; });
     (l.M ?? [0, 0, 0]).forEach((v, d) => { F[o + 3 + d] += v; });
+  }
+
+  const loads = memberLoads(model, lc, elems);
+  for (const x of elems) {
+    if (!loads.has(x.id)) continue;
+    x.f0 = loadVector(x.L, x.E, x.G, x.p, loads.get(x.id));
+    toNodes(x.ei, x.ej, back(x.R, x.f0)).forEach((v, d) => { F[x.map[d]] += v; });
   }
 
   // Supports: partition into free and fixed (D10), fixed displacements 0.
@@ -176,15 +262,24 @@ export function analyse(model, caseName) {
   }
 
   const members = elems.map(x => {
-    const f = matVec(x.k, rotate(x.R, x.map.map(i => u[i])));
+    const f = matVec(x.k, rotate(x.R, toEnds(x.ei, x.ej, x.map.map(i => u[i])))).map((v, d) => v - (x.f0?.[d] ?? 0));
     // Internal forces, tension and the usual right-hand senses positive:
     // end i = minus the end force on the member, end j = plus it.
     const at = (s, o) => ({ N: s * f[o], Vy: s * f[o + 1], Vz: s * f[o + 2], T: s * f[o + 3], My: s * f[o + 4], Mz: s * f[o + 5] });
     const fi = at(-1, 0), fj = at(1, 6);
     const si = endStress(x.p, fi), sj = endStress(x.p, fj);
-    const worst = si.vm >= sj.vm ? { end: 'i', ...si } : { end: 'j', ...sj };
+    // Without loads on it the worst section is an end; with loads it can be between.
+    const ends = { i: fi, j: fj }, ml = loads.get(x.id) ?? null;
+    let worst = si.vm >= sj.vm ? { end: 'i', x: 0, forces: fi, ...si } : { end: 'j', x: x.L, forces: fj, ...sj };
+    if (ml) {
+      const at_ = new Set([...Array.from({ length: STATIONS - 1 }, (_, n) => x.L * (n + 1) / STATIONS), ...ml.points.map(q => q[0])]);
+      for (const s of [...at_].sort((p, q) => p - q)) {
+        const v = forcesAt(ends, ml, x.L, s), c = endStress(x.p, v);
+        if (c.vm > worst.vm) worst = { end: `${s.toFixed(2)} m`, x: s, forces: v, ...c };
+      }
+    }
     return { id: x.id, i: x.e.i, j: x.e.j, L: x.L, section: x.e.section, entity: x.e.entity,
-             material: x.material, local: f, ends: { i: fi, j: fj }, stress: { i: si, j: sj }, worst };
+             material: x.material, local: f, ends, loads: ml, stress: { i: si, j: sj }, worst };
   });
 
   // Checks: largest translation; equilibrium of applied loads and
@@ -211,14 +306,16 @@ export function analyse(model, caseName) {
 
 // Deflected centrelines for drawing: per member, cubic (Hermite) lateral
 // shape from the end displacements and rotations in local axes, linear
-// axial. Display only -- shear deformation is in the end values but not
-// in the shape between them. Returns polylines of global points.
+// axial. Display only -- shear deformation, and the sag between the ends
+// from loads on the member itself, are not in the shape between them: split
+// a loaded member to see its sag. Returns polylines of global points.
 export function deflectedLines(model, result, scale, nSeg = 10) {
   return Object.entries(model.members).map(([, e]) => {
-    const a = model.nodes[e.i], b = model.nodes[e.j];
+    const ei = e.offset_i ?? [0, 0, 0], ej = e.offset_j ?? [0, 0, 0];
+    const a = model.nodes[e.i].map((v, c) => v + ei[c]), b = model.nodes[e.j].map((v, c) => v + ej[c]);
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const R = localAxes(a, b);
-    const d = rotate(R, [...result.displacements[e.i], ...result.displacements[e.j]]);
+    const d = rotate(R, toEnds(ei, ej, [...result.displacements[e.i], ...result.displacements[e.j]]));
     const pts = [];
     for (let s = 0; s <= nSeg; s++) {
       const t = s / nSeg;

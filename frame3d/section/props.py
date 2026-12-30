@@ -14,6 +14,11 @@ engineering formulas -- Bredt for closed boxes, sum of b t^3 / 3 for the
 open I, plate shear areas -- not exact; sectionproperties (F2) replaces
 them and V9 compares. C and L are refused: shear centre off the centroid,
 and L's principal axes are not y, z (D11).
+
+T and LP are strips of plate with a skirt under them (D20). LP is an angle,
+but one leg is part of a wide plate that stops it from bending sideways, so
+it bends about the axis parallel to the plate: Iyz is left out on purpose.
+A free angle is a different thing, and stays refused.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I')
+SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'T', 'LP')
 
 
 @dataclass(frozen=True)
@@ -34,10 +39,30 @@ class Props:
     Asy: float
     Asz: float
     Wt: float            # torsion: tau = T / Wt
-    fibre: str           # 'corners' (box, I) or 'round' (pipe)
+    fibre: str           # 'corners' (box, I), 'round' (pipe) or 'points' (T, LP)
     ymax: float = 0.0
     zmax: float = 0.0
     r: float = 0.0
+    pts: tuple = ()      # (y, z) of the extreme corners, for 'points'
+
+
+def _strip(shape, d, b, tf, tw) -> Props:
+    """T or LP: flange b x tf on top, web tw x (d - tf) under its middle or
+    under its -y edge."""
+    h = d - tf
+    A1, A2 = b * tf, h * tw
+    A = A1 + A2
+    z1, z2 = d - tf / 2, h / 2
+    y1, y2 = 0.0, 0.0 if shape == 'T' else -(b - tw) / 2
+    yc, zc = (A1 * y1 + A2 * y2) / A, (A1 * z1 + A2 * z2) / A
+    Iy = b * tf**3 / 12 + A1 * (z1 - zc)**2 + tw * h**3 / 12 + A2 * (z2 - zc)**2
+    Iz = tf * b**3 / 12 + A1 * (y1 - yc)**2 + h * tw**3 / 12 + A2 * (y2 - yc)**2
+    J = (b * tf**3 + (d - tf / 2) * tw**3) / 3
+    pts = tuple((y - yc, z - zc) for y, z in (
+        (-b / 2, d), (b / 2, d), (y2 - tw / 2, 0.0), (y2 + tw / 2, 0.0)))
+    return Props(shape, A=A, Iy=Iy, Iz=Iz, J=J,
+                 Asy=5 / 6 * b * tf, Asz=(d - tf / 2) * tw,
+                 Wt=J / max(tf, tw), fibre='points', pts=pts)
 
 
 def _rhs(shape, d, b, tf, tw) -> Props:
@@ -78,6 +103,8 @@ def section_props(sec: dict) -> Props:
                      Iz=(2 * tf * b**3 + hw * tw**3) / 12,
                      J=J, Asy=5 / 6 * 2 * b * tf, Asz=(d - tf) * tw,
                      Wt=J / max(tf, tw), fibre='corners', ymax=b / 2, zmax=d / 2)
+    if shape in ('T', 'LP'):
+        return _strip(shape, sec['d'], sec['b'], sec['tf'], sec['tw'])
     raise ValueError(f'{shape} sections are not in the solver yet (shear centre / '
                      f'principal axes); use {", ".join(SOLVER_SHAPES)}')
 
@@ -90,7 +117,7 @@ def end_stress(p: Props, N: float, T: float, My: float, Mz: float) -> dict:
     if p.fibre == 'round':
         s = abs(N) / p.A + math.hypot(My, Mz) * p.r / p.Iy
     else:
-        s = max(abs(N / p.A + My * z / p.Iy - Mz * y / p.Iz)
-                for y in (-p.ymax, p.ymax) for z in (-p.zmax, p.zmax))
+        pts = p.pts or [(y, z) for y in (-p.ymax, p.ymax) for z in (-p.zmax, p.zmax)]
+        s = max(abs(N / p.A + My * z / p.Iy - Mz * y / p.Iz) for y, z in pts)
     tau = abs(T) / p.Wt
     return {'sigma': s, 'tau': tau, 'vm': math.sqrt(s * s + 3 * tau * tau)}

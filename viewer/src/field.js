@@ -1,9 +1,9 @@
 // field -- pure viewer module (spec 8.2, 8.7.3).
 //
-// OWNS: the stress at any point of a member's surface for the contour
-// plot -- from the solver's internal forces at the two ends and the
-// closed-form section properties (props.js) -- and the colour maps and
-// colour-bar ticks.
+// OWNS: the internal forces at any station of a member, the stress at any
+// point of its surface for the contour plot -- from the solver's internal
+// forces at the two ends and the closed-form section properties (props.js)
+// -- and the colour maps and colour-bar ticks.
 // PURE: no three.js, no DOM.
 //
 // Beam-theory stress, not the D12 section-FE superposition (that comes
@@ -11,12 +11,25 @@
 //
 //   sigma_x(s, y, z) = N/A + My(s) z / Iy - Mz(s) y / Iz
 //
-// with N constant and My, Mz linear along the member (no member loads,
-// solve.js), so the end values define the whole member. Torsional shear
+// with the forces at s from the end values and the loads on the member
+// (forcesAt; linear when there are none). Torsional shear
 // is taken uniform round the section, tau = |T| / Wt, and von Mises is
 // sqrt(sigma_x^2 + 3 tau^2) -- the same simplifications as the solver's
 // end stresses (props.js endStress), so the contour's peak equals the
 // table's sigma_vm. Shear from Vy, Vz is not included.
+
+// Internal forces at distance x from end i, from the forces at end i and the
+// loads up to x.
+export function forcesAt(ends, loads, L, x) {
+  const e = ends.i, out = { N: e.N, Vy: e.Vy, Vz: e.Vz, T: e.T, My: e.My + x * e.Vz, Mz: e.Mz - x * e.Vy };
+  if (!loads) return out;
+  const { q1, q2, points } = loads;
+  const Q = q1.map((q, c) => q * x + (q2[c] - q) * x * x / (2 * L));
+  const S = q1.map((q, c) => q * x * x / 2 + (q2[c] - q) * x ** 3 / (6 * L));
+  for (const [a, P] of points) if (a < x) for (let c = 0; c < 3; c++) { Q[c] += P[c]; S[c] += P[c] * (x - a); }
+  out.N -= Q[0]; out.Vy -= Q[1]; out.Vz -= Q[2]; out.My -= S[2]; out.Mz += S[1];
+  return out;
+}
 
 export const CONTOURS = {
   vm: { label: 'Von Mises σvm', diverging: false },
@@ -24,9 +37,10 @@ export const CONTOURS = {
 };
 
 // Value at fraction t (0 at end i, 1 at end j) and section point (y, z).
-export function pointStress(p, ends, t, y, z, kind) {
-  const a = ends.i, b = ends.j;
-  const lerp = k => (1 - t) * a[k] + t * b[k];
+// span = { L, loads } when the member has loads along it.
+export function pointStress(p, ends, t, y, z, kind, span = null) {
+  const a = ends.i, b = ends.j, v = span?.loads ? forcesAt(ends, span.loads, span.L, t * span.L) : null;
+  const lerp = k => (v ? v[k] : (1 - t) * a[k] + t * b[k]);
   const sx = lerp('N') / p.A + lerp('My') * z / p.Iy - lerp('Mz') * y / p.Iz;
   if (kind === 'sx') return sx;
   const tau = Math.abs(lerp('T')) / p.Wt;

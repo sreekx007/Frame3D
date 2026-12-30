@@ -77,6 +77,7 @@ first implements each one starts.
 | D17 | The editor saves by **Copy YAML / Download YAML** of the 4.5 model file; a browser-local draft guards against a reload; storage in the artifact later | agreed 28 Dec 2026 | The YAML file is the one source of truth the solver reads; a draft in one browser is a convenience, never the saved copy |
 | D18 | **The linear elastic solver runs in the browser** (`viewer/src/props.js`, `solve.js`), so an analysis can be set up and run on a phone; a **Python twin** (`frame3d/section/props.py`, `element/beam.py`, `solve/static.py`) implements the same element, supports and recovery and the two are compared case by case (`frame3d/tests/test_solver.py`, 1e-9 relative). Section properties for the solver are closed forms (8.7.2) until F2 brings sectionproperties | decided 28 Dec 2026 on the user's request for an elastic solver usable from the phone | A solver only in Python would need a server the phone can reach; one only in JavaScript would leave the reference implementation untested. Two implementations that must agree catch each other's sign errors; the cost is keeping them in step, which the parity test enforces |
 | D19 | The viewer is published as the **Frame analysis** tool of SSKM-Tools, pushed to its `main` (live on its GitHub Pages), as a copy made by `tools/export_sskm.sh`; Frame3D stays the source (8.8) | agreed 28 Dec 2026 | One codebase, two places to open it; the SSKM copy vendors three.js because SSKM tools load nothing from other sites |
+| D20 | **Plates with skirts are modelled as beams**: shapes `T` (a strip of plate with a skirt or stiffener under it) and `LP` (a plate's edge strip with its skirt). `LP` bends about the axis parallel to the plate, with I_yz left out, because the rest of the plate stops the strip from bending sideways; a free angle (`L`) is still refused (D11). Members carry uniform, linear and point loads, self-weight and rigid offsets in both solvers | decided 30 Dec 2026 on the user's modelling rules for preliminary structure design (separate models for each part; no contact or links between bodies) | Quick assembly and parametric change with one element type. How wide a strip to take is the model's choice, not the solver's: it is an input `b` |
 | D15 | The viewer reads a **viewer bundle** (section 8.5), not the `.npz` results, and does the extrusion and the D12 stress superposition itself, in JavaScript | proposed | A bundle of per-vertex stresses for every case would be tens of MB, too large for a phone; frames, section loops, unit fields and station resultants are a few MB. The cost is that two pieces of arithmetic exist in two languages, which V14 pins against each other |
 
 ---
@@ -303,6 +304,8 @@ removes the question.
 | `I_welded` | d, b_top, tf_top, b_bot, tf_bot, tw | plate-built, monosymmetric allowed |
 | `C` | d, b, tf, tw, r | channel; shear centre offset (5.5) |
 | `L` | d, b, t, r | angle; non-principal (D11) |
+| `T` | d, b, tf, tw | plate strip b × tf on top, skirt tw below, d overall (D20) |
+| `LP` | d, b, tf, tw | plate edge: as `T` with the skirt under the −y edge; for the other hand, run the member the other way (D20) |
 | `RHS` | d, b, tf, tw, r_out | includes SHS. Flange plates tf (top and bottom) and web plates tw (sides) may differ; one wall `t` is the same as tf = tw = t, and equal walls are written as `t` so existing files and names (RHS600x300x20) are unchanged. Unequal walls are named RHS600x300x25x16 (d × b × tf × tw) |
 | `CHS` | D, t | includes pipe |
 | `rect` | d, b | solid |
@@ -414,7 +417,8 @@ link. Displacement at the flexible end, from the node's displacement:
     [u_e]   [ I   −S(e) ] [u_n]
     [θ_e] = [ 0     I   ] [θ_n]        S(e) = skew matrix of e
 
-so k_node = Rᵀ k_flex R with R = blockdiag(R_i, R_j). The flexible length L
+so k_node = Rᵀ k_flex R with R = blockdiag(R_i, R_j). Implemented in both
+solvers (30 Dec 2026); the viewer still draws the member node to node. The flexible length L
 and local axes are those of the segment between the two offset points.
 
 ### 6.5 Member loads and fixed-end forces
@@ -433,6 +437,12 @@ forces are therefore the **exact** fixed-end forces, including the shear
 correction for point loads, and no separate table of FEF formulas is needed.
 Distributed loads are integrated by Gauss-Legendre with enough points to be
 exact for linearly varying q against cubic N (4 points).
+
+Implemented in both solvers (30 Dec 2026). Load types in a case's
+`member` list: `udl` (w), `linear` (w1 at end i, w2 at end j, over the
+whole member), `point` (P at distance a from end i); `dir` is `global_X/Y/Z`
+or `local_x/y/z`. Distributed moments, part-length loads and projected
+loads are refused.
 
 ### 6.6 Self-weight
 
@@ -915,9 +925,16 @@ forces f = k T u; internal forces at end i are −f_i, at end j +f_j
 check sums applied loads and reactions, forces and moments about the
 origin, relative to the largest load.
 
-Refused with a message, not ignored: member loads, self-weight,
-releases, offsets, roll and reference vectors, springs, prescribed
-displacements, C and L sections.
+With loads on the member (6.5, 6.6) the end forces are f = k T u − f₀, f₀
+the work-equivalent nodal forces, and the forces at a station x follow from
+end i and the loads up to x (`forcesAt` in `field.js`, `forces_at` in
+`beam.py`). Its worst stress is searched at 21 equally spaced stations and
+at every point load; the result names the station. The maximum of a
+moment curve that falls between two stations is missed by at most
+w (L/40)² / 2, under 0.3 % of wL²/8.
+
+Refused with a message, not ignored: releases, roll and reference
+vectors, springs, prescribed displacements, C and L sections.
 
 #### 8.7.2 Section properties for the solver (`props.js`, `frame3d/section/props.py`)
 
@@ -930,20 +947,26 @@ about z (uses b).
 | SHS | RHS with d = b, tf = tw = t | | | |
 | CHS (D, t) | exact | 2 I | A/2 / A/2 | Wt = 2 I / (D/2) |
 | I (d, b, tf, tw) | exact, no root radius | (2 b tf³ + (d − tf) tw³) / 3 | 5/6 · 2 b tf / (d − tf) tw | Wt = J / max(tf, tw) |
+| T, LP (d, b, tf, tw) | exact; LP about axes parallel to its legs, I_yz left out (D20) | (b tf³ + (d − tf/2) tw³) / 3 | 5/6 · b tf / (d − tf/2) tw | Wt = J / max(tf, tw) |
 
 Stress at each member end: σ = N/A + My z / Iy − Mz y / Iz, largest |σ|
-over the four outline corners (box, I) or round the outside (pipe,
+over the four outline corners (box, I), the flange corners and the skirt
+tip (T, LP) or round the outside (pipe,
 |N|/A + √(My² + Mz²) r / I); τ = T / Wt; σvm = √(σ² + 3τ²). Conservative
 (the largest σ and τ need not coincide) and without shear stress from
-Vy, Vz. Because there are no member loads yet, forces vary linearly
-along a member and the ends hold the extremes.
+Vy, Vz. Without loads on the member, forces vary linearly along it and the
+ends hold the extremes; with loads, see 8.7.1. For T and LP this is the
+stress of the strip as a beam: bending of the plate itself between skirts
+is a separate check.
 
 #### 8.7.3 Stress contour (`field.js`)
 
-Each member is drawn with 12 stations along it and coloured per vertex
+Each member is drawn with 12 stations along it (a loaded one with those of
+its worst-stress search) and coloured per vertex
 by beam theory at that point of the outline:
 σx(s, y, z) = N/A + My(s) z / Iy − Mz(s) y / Iz, with N, T constant and
-My, Mz linear between the internal end values (no member loads);
+My, Mz linear between the internal end values, or from the loads on the
+member when it has any;
 τ = |T| / Wt taken uniform; σvm = √(σx² + 3τ²). The contour's peak
 therefore equals the member table's σvm. Colours are unlit, so a colour
 on the model is the colour on the bar. Sequential map (blue → red, FEA

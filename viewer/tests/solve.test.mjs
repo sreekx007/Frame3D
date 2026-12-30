@@ -136,3 +136,22 @@ test('contour field: point stress agrees with the end stresses, ramps and ranges
   const sec = { loops: [[[0, 0], [1, 0], [1, 1]]] };
   assert.equal(G.extrudeField(mem, sec, () => 1).length * 3, G.extrudeMember(mem, sec, [0, 0, 0]).positions.length);
 });
+
+test('member loads: worst stress and contour between the ends, by hand', async () => {
+  const { pointStress } = await import('../src/field.js');
+  // Simply supported tee, L = 8 m, w = 25 kN/m: M = w L^2 / 8 = 200 kNm at
+  // mid-span, tension at the skirt tip, nothing at the ends.
+  const sec = { shape: 'T', d: 0.525, b: 0.48, tf: 0.025, tw: 0.02 }, p = P.sectionProps(sec);
+  const m = {
+    materials: STEEL, sections: { S: sec }, nodes: { A: [0, 0, 0], B: [8, 0, 0] },
+    members: { M1: { i: 'A', j: 'B', section: 'S' } },
+    supports: { A: { fix: ['ux', 'uy', 'uz', 'rx'] }, B: { fix: ['uy', 'uz', 'rx'] } },
+    load_cases: { LC: { member: [{ member: 'M1', type: 'udl', dir: 'global_Z', w: -25e3 }] } },
+  };
+  const x = S.analyse(m, 'LC').members[0], tip = Math.min(...p.pts.map(q => q[1]));
+  near(tip, -0.39318181818, 1e-9, 'tip');
+  near(x.worst.x, 4, 1e-9, 'station');
+  near(x.worst.sigma, 200e3 * -tip / p.Iy, 1e-9, 'sigma');
+  near(pointStress(p, x.ends, 0.5, 0.01, tip, 'sx', x), 200e3 * -tip / p.Iy, 1e-9, 'contour');
+  near(pointStress(p, x.ends, 0.5, 0.01, tip, 'vm', x), x.worst.vm, 1e-9, 'contour peak');
+});

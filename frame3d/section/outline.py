@@ -31,6 +31,8 @@ global up for a horizontal member with the default reference vector, 4.2):
     I           d along z, flanges of width b along y
     C           d along z, flanges point +y, web on the -y side
     L           leg d along z, leg b along y, heel at (-y, -z)
+    T           d along z over all, flange of width b on top, web below
+    LP          plate edge: as T, but the web is under the -y edge of the flange
     CHS         circle; n_seg straight segments
 """
 
@@ -204,6 +206,28 @@ def angle(d: float, b: float, t: float) -> Outline:
     return _centred('L', ext)
 
 
+def tee(d: float, b: float, tf: float, tw: float) -> Outline:
+    """Tee: flange b x tf on top, web tw below it, overall depth d. A strip
+    of plate with a skirt or stiffener welded under it."""
+    _positive('T', d=d, b=b, tf=tf, tw=tw)
+    if tf >= d or tw > b:
+        raise ValueError('T: flange or web does not fit the overall size')
+    y, w, z = b / 2, tw / 2, d - tf
+    ext = [(-w, 0), (w, 0), (w, z), (y, z), (y, d), (-y, d), (-y, z), (-w, z)]
+    return _centred('T', ext)
+
+
+def plate_edge(d: float, b: float, tf: float, tw: float) -> Outline:
+    """Edge strip of a plate, b x tf, with a skirt tw under its -y edge,
+    overall depth d."""
+    _positive('LP', d=d, b=b, tf=tf, tw=tw)
+    if tf >= d or tw >= b:
+        raise ValueError('LP: flange or web does not fit the overall size')
+    z = d - tf
+    ext = [(0, 0), (tw, 0), (tw, z), (b, z), (b, d), (0, d)]
+    return _centred('LP', ext)
+
+
 # Shape keys as they appear in a model file (spec 4.5), to builder and the
 # parameter names it takes. One table so the reader and the tests cannot
 # drift from the functions.
@@ -214,6 +238,8 @@ LIBRARY = {
     'I':   (i_section, ('d', 'b', 'tf', 'tw')),
     'C':   (channel,   ('d', 'b', 'tf', 'tw')),
     'L':   (angle,     ('d', 'b', 't')),
+    'T':   (tee,       ('d', 'b', 'tf', 'tw')),
+    'LP':  (plate_edge, ('d', 'b', 'tf', 'tw')),
 }
 
 

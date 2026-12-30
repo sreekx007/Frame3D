@@ -96,6 +96,20 @@ export function angle({ d, b, t }) {
   return centred('L', [[0, 0], [b, 0], [b, t], [t, t], [t, d], [0, d]]);
 }
 
+export function tee({ d, b, tf, tw }) {
+  positive('T', { d, b, tf, tw });
+  if (tf >= d || tw > b) throw new Error('T: flange or web does not fit the overall size');
+  const y = b / 2, w = tw / 2, z = d - tf;
+  return centred('T', [[-w, 0], [w, 0], [w, z], [y, z], [y, d], [-y, d], [-y, z], [-w, z]]);
+}
+
+export function plateEdge({ d, b, tf, tw }) {
+  positive('LP', { d, b, tf, tw });
+  if (tf >= d || tw >= b) throw new Error('LP: flange or web does not fit the overall size');
+  const z = d - tf;
+  return centred('LP', [[0, 0], [tw, 0], [tw, z], [b, z], [b, d], [0, d]]);
+}
+
 // Shape key -> builder and its parameter names, as outline.py's LIBRARY.
 export const LIBRARY = {
   RHS: [rhs, ['d', 'b', 'tf', 'tw']],
@@ -104,6 +118,8 @@ export const LIBRARY = {
   I:   [iSection, ['d', 'b', 'tf', 'tw']],
   C:   [channel, ['d', 'b', 'tf', 'tw']],
   L:   [angle, ['d', 'b', 't']],
+  T:   [tee, ['d', 'b', 'tf', 'tw']],
+  LP:  [plateEdge, ['d', 'b', 'tf', 'tw']],
 };
 
 // RHS given as {d, b, t}: the same as tf = tw = t.

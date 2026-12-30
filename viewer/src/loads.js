@@ -10,13 +10,13 @@
 // load case is one undo step, kept in the draft and written in the YAML.
 
 import * as M from './model.js';
-import { analyse, deflectedLines, autoScale, DOFS } from './solve.js';
+import { analyse, deflectedLines, autoScale, DOFS, STATIONS } from './solve.js';
 import { sectionProps } from './props.js';
 import { CONTOURS, pointStress, contourRange, ramp, rampCSS, ticks } from './field.js';
 import { parseBundle } from './bundle.js';
 
-// Stations along each member for the contour: the stress is linear in s
-// for sigma_x, so these only smooth von Mises where torsion and bending mix.
+// Stations along a member without loads for the contour: the stress is
+// linear in s for sigma_x, so these only smooth von Mises where torsion and bending mix.
 const CONTOUR_STATIONS = 12;
 // Colour for stress under the threshold: neutral, so what is left in
 // colour is only what exceeds it.
@@ -52,11 +52,16 @@ export function createLoadsPage(view, ui, editor, els) {
     if (!result) return;
     const m = resultFor, kind = els.contour.value, info = CONTOURS[kind];
     const raw = M.toBundle(m);
-    raw.members = raw.members.map(x => ({ ...x,
-      stations: Array.from({ length: CONTOUR_STATIONS + 1 }, (_, k) => x.length * k / CONTOUR_STATIONS) }));
+    // A loaded member is drawn at the stations its worst stress was searched at.
+    const loadsOf = new Map(result.members.map(x => [x.id, x.loads]));
+    raw.members = raw.members.map(x => {
+      const ml = loadsOf.get(x.id), n = ml ? STATIONS : CONTOUR_STATIONS;
+      const at = Array.from({ length: n + 1 }, (_, k) => x.length * k / n);
+      return { ...x, stations: ml ? [...new Set([...at, ...ml.points.map(q => q[0])])].sort((a, b) => a - b) : at };
+    });
     const b = parseBundle(raw);
     const byId = new Map(result.members.map(x => [x.id, { ...x, p: sectionProps(m.sections[x.section]) }]));
-    const at = (id, s, y, z) => { const x = byId.get(id); return pointStress(x.p, x.ends, s / x.L, y, z, kind); };
+    const at = (id, s, y, z) => { const x = byId.get(id); return pointStress(x.p, x.ends, Math.min(1, s / x.L), y, z, kind, x); };
     // Range over the same points the surface is coloured at.
     const samples = [];
     for (const mb of b.members) {
@@ -199,7 +204,7 @@ export function createLoadsPage(view, ui, editor, els) {
       .filter(x => thr == null || memberPeak(x, kind) >= thr);
     table(els.mem, ['Member', 'Part', 'Section', 'End', 'N kN', 'Vy kN', 'Vz kN', 'T kNm', 'My kNm', 'Mz kNm', 'σ MPa', 'τ MPa', 'σvm MPa'],
       rows.map(x => {
-        const e = x.ends[x.worst.end];
+        const e = x.worst.forces;
         return [x.id, x.entity ?? '', x.section, x.worst.end, ...['N', 'Vy', 'Vz', 'T', 'My', 'Mz'].map(k => f1(kN(e[k]))),
                 f1(MPa(x.worst.sigma)), f1(MPa(x.worst.tau)), { text: f1(MPa(x.worst.vm)), cls: 'strong' }];
       }));
@@ -215,7 +220,7 @@ export function createLoadsPage(view, ui, editor, els) {
       ['Applied', `F = (${['Fx', 'Fy', 'Fz'].map(k => els[k].value).join(', ')}) kN, M = (${['Mx', 'My', 'Mz'].map(k => els[k].value).join(', ')}) kNm`],
       ['Largest displacement', `${mm(r.checks.maxDisp.value)} mm at ${r.checks.maxDisp.node}`],
       [`Displacement at ${at}`, `ux ${mm(d[0])}, uy ${mm(d[1])}, uz ${mm(d[2])} mm; rx ${mm(d[3])}, ry ${mm(d[4])}, rz ${mm(d[5])} mrad`],
-      ['Largest von Mises stress', worst.length ? `${f1(MPa(worst[0].worst.vm))} MPa in ${worst[0].id} (end ${worst[0].worst.end})` : '—'],
+      ['Largest von Mises stress', worst.length ? `${f1(MPa(worst[0].worst.vm))} MPa in ${worst[0].id} (at ${/^[ij]$/.test(worst[0].worst.end) ? 'end ' : ''}${worst[0].worst.end})` : '—'],
       ['Equilibrium check', `reactions balance the load to ${r.checks.equilibriumRelative.toExponential(1)} (relative)`],
       ['Solved', `${r.dofs} unknowns, ${Object.keys(m.members).length} members, ${ms.toFixed(0)} ms`],
     ].flatMap(([k, v]) => [cell('dt', k), cell('dd', v)]));

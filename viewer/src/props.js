@@ -19,8 +19,13 @@
 // them later; V9 will compare. C and L are refused: their shear centre is
 // off the centroid and L's principal axes are not y, z (D11), which the
 // element does not yet represent.
+//
+// T and LP are strips of plate with a skirt under them (D20). LP is an
+// angle, but one leg is part of a wide plate that stops it from bending
+// sideways, so it bends about the axis parallel to the plate: Iyz is left
+// out on purpose. A free angle is a different thing, and stays refused.
 
-export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I'];
+export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'T', 'LP'];
 
 function rhsProps(d, b, tf, tw) {
   const hi = d - 2 * tf, bi = b - 2 * tw;
@@ -37,6 +42,20 @@ function rhsProps(d, b, tf, tw) {
     Wt: 2 * Am * Math.min(tf, tw), // tau = T / Wt (Bredt, thinnest plate)
     fibre: 'corners', ymax: b / 2, zmax: d / 2,
   };
+}
+
+// T or LP: flange b x tf on top, web tw x (d - tf) under its middle or
+// under its -y edge.
+function stripProps(shape, { d, b, tf, tw }) {
+  const h = d - tf, A1 = b * tf, A2 = h * tw, A = A1 + A2;
+  const z1 = d - tf / 2, z2 = h / 2, y2 = shape === 'T' ? 0 : -(b - tw) / 2;
+  const yc = A2 * y2 / A, zc = (A1 * z1 + A2 * z2) / A;
+  const Iy = b * tf ** 3 / 12 + A1 * (z1 - zc) ** 2 + tw * h ** 3 / 12 + A2 * (z2 - zc) ** 2;
+  const Iz = tf * b ** 3 / 12 + A1 * yc ** 2 + h * tw ** 3 / 12 + A2 * (y2 - yc) ** 2;
+  const J = (b * tf ** 3 + (d - tf / 2) * tw ** 3) / 3;
+  return { shape, A, Iy, Iz, J, Asy: 5 / 6 * b * tf, Asz: (d - tf / 2) * tw,
+           Wt: J / Math.max(tf, tw), fibre: 'points',
+           pts: [[-b / 2, d], [b / 2, d], [y2 - tw / 2, 0], [y2 + tw / 2, 0]].map(([y, z]) => [y - yc, z - zc]) };
 }
 
 export function sectionProps(sec) {
@@ -63,6 +82,7 @@ export function sectionProps(sec) {
              Asy: 5 / 6 * 2 * b * tf, Asz: (d - tf) * tw,
              Wt: J / Math.max(tf, tw), fibre: 'corners', ymax: b / 2, zmax: d / 2 };
   }
+  if (shape === 'T' || shape === 'LP') return stripProps(shape, sec);
   throw new Error(`${shape} sections are not in the solver yet (shear centre / principal axes); use ${SOLVER_SHAPES.join(', ')}`);
 }
 
@@ -78,7 +98,7 @@ export function endStress(p, { N, T, My, Mz }) {
     s = Math.abs(N) / p.A + Math.hypot(My, Mz) * p.r / p.Iy;
   } else {
     s = 0;
-    for (const y of [-p.ymax, p.ymax]) for (const z of [-p.zmax, p.zmax]) {
+    for (const [y, z] of p.pts ?? [-p.ymax, p.ymax].flatMap(a => [-p.zmax, p.zmax].map(b => [a, b]))) {
       s = Math.max(s, Math.abs(N / p.A + My * z / p.Iy - Mz * y / p.Iz));
     }
   }
