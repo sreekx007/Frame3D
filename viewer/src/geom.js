@@ -86,7 +86,8 @@ export function memberCaps(member, origin) {
 }
 
 export function memberEnds(bundle, member) {
-  return [bundle.nodes.get(member.i), bundle.nodes.get(member.j)];
+  const at = (n, o) => { const p = bundle.nodes.get(n); return o ? p.map((v, c) => v + o[c]) : p; };
+  return [at(member.i, member.offset_i), at(member.j, member.offset_j)];
 }
 
 // Axis-aligned bounds of everything drawn: node positions widened by the

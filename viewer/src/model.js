@@ -742,6 +742,10 @@ export function supportKind(fix) {
   return 'partial';
 }
 
+// What a member may carry besides its nodes and section: the part it stands
+// for, a display colour, and rigid offsets (spec 6.4).
+const extras = e => Object.fromEntries(['entity', 'color', 'offset_i', 'offset_j'].filter(k => e[k]).map(k => [k, e[k]]));
+
 // The same bundle frame3d/viz/preview.py builds from the same model --
 // pinned by frame3d/tests/test_editor_parity.py.
 export function toBundle(model) {
@@ -754,10 +758,11 @@ export function toBundle(model) {
   });
   const ids = Object.keys(model.nodes);
   const members = Object.entries(model.members).map(([id, e]) => {
-    const a = model.nodes[e.i], b = model.nodes[e.j];
+    const from = (n, o) => (o ? model.nodes[n].map((v, c) => v + o[c]) : model.nodes[n]);
+    const a = from(e.i, e.offset_i), b = from(e.j, e.offset_j);
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     return { id, i: e.i, j: e.j, section: secIds.indexOf(e.section), length: L,
-             frame: localAxes(a, b), stations: [0, L], ...(e.entity ? { entity: e.entity } : {}) };
+             frame: localAxes(a, b), stations: [0, L], ...extras(e) };
   });
   const supports = Object.entries(model.supports).map(([node, s]) =>
     ({ node, fix: [...s.fix], kind: supportKind(s.fix), ...(s.name ? { name: s.name } : {}) }));
@@ -782,8 +787,9 @@ export function fromBundle(raw) {
   const warnings = [];
   for (const e of raw.members) {
     m.members[e.id] = { i: e.i, j: e.j, section: raw.sections[e.section].id,
-                        ...(e.entity ? { entity: e.entity } : {}) };
-    const def = localAxes(m.nodes[e.i], m.nodes[e.j]);
+                        ...extras(e) };
+    const from = (n, o) => (o ? m.nodes[n].map((v, c) => v + o[c]) : m.nodes[n]);
+    const def = localAxes(from(e.i, e.offset_i), from(e.j, e.offset_j));
     if (!def.every((r, a) => r.every((c, b) => Math.abs(c - e.frame[a][b]) < 1e-9))) {
       warnings.push(`${e.id}: has a roll or reference vector, which the editor does not keep yet`);
     }

@@ -12,8 +12,6 @@ import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { extrudeField, extrudeMember, memberCaps, memberEnds, modelBounds } from './geom.js';
 
-const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
 // Orthographic views (spec 8.3 table). `dir` is where the camera sits
 // relative to the model centre; `up` is screen-up. Screen-right follows as
 // up x dir: plan +X, front +X, side +Y -- as the table requires.
@@ -32,6 +30,8 @@ const QUAD = [
 ];
 
 export function createScene(canvas, labelHost) {
+  // Colours come from the canvas, so a page can set them for one viewer only.
+  const css = name => getComputedStyle(canvas).getPropertyValue(name).trim();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const labels = new CSS2DRenderer({ element: labelHost });
@@ -121,6 +121,13 @@ export function createScene(canvas, labelHost) {
       // Push faces back a little so the edge lines draw cleanly on top.
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
+    // One material per display colour (member.color), so parts can be told apart.
+    const tinted = new Map();
+    const steelOf = m => {
+      if (!/^#[0-9a-f]{6}$/i.test(m.color ?? '')) return steel;
+      if (!tinted.has(m.color)) { const t = steel.clone(); t.color.set(m.color); tinted.set(m.color, t); }
+      return tinted.get(m.color);
+    };
     // Stress contour (opts.colour(memberId, s, y, z) -> [r, g, b]): per-vertex
     // colours on the true section surface, unlit so a colour on the model
     // is the colour on the bar; the edge lines carry the shape.
@@ -143,7 +150,7 @@ export function createScene(canvas, labelHost) {
       geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
       geo.computeVertexNormals();
       if (opts.colour) paint(geo, extrudeField(m, sec, (s, y, z) => opts.colour(m.id, s, y, z)));
-      const mesh = new THREE.Mesh(geo, opts.colour ? colourMat : steel);
+      const mesh = new THREE.Mesh(geo, opts.colour ? colourMat : steelOf(m));
       mesh.userData.member = m.id;
       groups.solid.add(mesh);
       groups.edges.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
@@ -161,7 +168,7 @@ export function createScene(canvas, labelHost) {
         cg.setIndex(tris.flat());
         cg.computeVertexNormals();
         if (opts.colour) paint(cg, flat.map(q => opts.colour(m.id, cap.s, q.x, q.y)));
-        const capMesh = new THREE.Mesh(cg, opts.colour ? colourMat : steel);
+        const capMesh = new THREE.Mesh(cg, opts.colour ? colourMat : steelOf(m));
         capMesh.userData.member = m.id;
         groups.solid.add(capMesh);
       }

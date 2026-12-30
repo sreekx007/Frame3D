@@ -101,6 +101,10 @@ async function loadBundle(path) {
     currentRaw = raw;
     ui.load(b);
     $('title').textContent = b.model.title || path;
+    $('legend').replaceChildren(...(b.model.legend ?? []).map(({ name, color }) => {
+      const s = document.createElement('span'), i = document.createElement('i');
+      i.style.background = color; s.append(i, name); return s;
+    }));
     say(`${b.members.length} members · ${b.nodes.size} nodes · ${b.sections.length} sections · ` +
         `${b.kind} · three.js r${view.version}`);
     window.__frame3d = { ready: true, three: view.version, bundle: path,
