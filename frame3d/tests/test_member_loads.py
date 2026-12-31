@@ -215,6 +215,69 @@ def _open_sections():
     return m
 
 
+def _plate_strips():
+    """The same frame with strips of plate."""
+    m = _everything()
+    m['sections']['P'] = {'shape': 'PL', 'b': 0.4, 't': 0.025}
+    return m
+
+
+def _plate(n, a=4.0, t=0.025, q=10e3):
+    """Square plate held up along its four edges, as n strips each way."""
+    d, ids = a / n, [f'{i}-{j}' for i in range(n + 1) for j in range(n + 1)]
+    at = lambda i, j: f'{i}-{j}'
+    m = {'materials': S355, 'sections': {'S': {'shape': 'PL', 'b': d, 't': t}, 'E': {'shape': 'PL', 'b': d / 2, 't': t}},
+         'nodes': {at(i, j): [i * d, j * d, 0] for i in range(n + 1) for j in range(n + 1)}, 'members': {}, 'supports': {},
+         'load_cases': {'LC': {'nodal': [{'node': at(i, j), 'F': [0, 0, -q * d * d * (0.5 if i in (0, n) else 1) * (0.5 if j in (0, n) else 1)]}
+                                         for i in range(n + 1) for j in range(n + 1)]}}}
+    for i in range(n):
+        for j in range(n + 1):
+            sec = 'E' if j in (0, n) else 'S'
+            m['members'][f'X{i}-{j}'] = {'i': at(i, j), 'j': at(i + 1, j), 'section': sec}
+            m['members'][f'Y{j}-{i}'] = {'i': at(j, i), 'j': at(j, i + 1), 'section': sec}
+    for n_ in ids:
+        i, j = map(int, n_.split('-'))
+        if i in (0, n) or j in (0, n):
+            m['supports'][n_] = {'fix': ['ux', 'uy', 'uz', 'rz'] if (i, j) == (0, 0) else ['uz']}
+    return m
+
+
+def _navier(nu, a=4.0, t=0.025, q=10e3):
+    """Thin plate, four edges simply supported: deflection and moment per unit width at the middle."""
+    D, w, M = E * t**3 / 12 / (1 - nu**2), 0.0, 0.0
+    for m in range(1, 60, 2):
+        for n in range(1, 60, 2):
+            k = 16 * q / (np.pi**6 * D * m * n * ((m / a)**2 + (n / a)**2)**2) * np.sin(m * np.pi / 2) * np.sin(n * np.pi / 2)
+            w += k
+            M += D * k * np.pi**2 * ((m / a)**2 + nu * (n / a)**2)
+    return w, M
+
+
+def _middle(n):
+    r = analyse(_plate(n), 'LC')
+    My = max(abs(x['ends'][e]['My']) for x in r['members'] if x['id'] == f'X{n // 2 - 1}-{n // 2}' for e in 'ij')
+    return -r['displacements'][f'{n // 2}-{n // 2}'][2], My / (4.0 / n)
+
+
+def test_strips_converge_to_plate_theory_without_poisson(monkeypatch):
+    # With G J = E I the grid is the finite form of a plate with nu = 0.
+    import frame3d.solve.static as S
+    from dataclasses import replace
+    real = S.section_props
+    monkeypatch.setattr(S, 'section_props', lambda s: replace(real(s), J=real(s).J * 1.3, Wt=real(s).Wt * 1.3))
+    w, M = _navier(0.0)
+    assert _middle(16) == pytest.approx((w, M), rel=0.03)
+
+
+def test_strips_against_a_steel_plate():
+    # The J of PL, against nu = 0.3. Square panel, the worst case: the moment
+    # is 11 % low and the deflection 26 % high. Long panels are close to exact.
+    w, M = _navier(0.3)
+    got = _middle(16)
+    assert 1.20 < got[0] / w < 1.30
+    assert 0.87 < got[1] / M < 0.92
+
+
 def _flanged_stiffeners():
     """The same frame with a flanged stiffener under a strip of plate."""
     m = _everything()
@@ -222,7 +285,7 @@ def _flanged_stiffeners():
     return m
 
 
-@pytest.mark.parametrize('build', [_everything, _open_sections, _flanged_stiffeners])
+@pytest.mark.parametrize('build', [_everything, _open_sections, _flanged_stiffeners, _plate_strips])
 def test_python_equals_browser_solver_and_equilibrium(build):
     m = build()
     py = analyse(m, 'LC')

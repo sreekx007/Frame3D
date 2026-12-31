@@ -30,8 +30,14 @@
 // out on purpose. A free angle is L. TI is T with a lower flange: a strip of
 // plate with a flanged stiffener under it. An angle stiffener is taken as TI
 // too, because the plate stops it from bending sideways.
+//
+// PL is a strip of a plate that is modelled as a grid of strips both ways. Its
+// J is b t^3 / 6, half of a free flat bar: the twist of the plate is shared by
+// the two sets of strips (Hambly, Bridge Deck Behaviour, slab grillage).
+// Poisson coupling is left out: in a square simply supported panel the moment
+// is 11 % low, in a long panel it is close to exact.
 
-export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI'];
+export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL'];
 
 function rhsProps(d, b, tf, tw) {
   const hi = d - 2 * tf, bi = b - 2 * tw;
@@ -141,6 +147,11 @@ export function sectionProps(sec) {
   if (shape === 'C') return channelProps(sec);
   if (shape === 'L') return angleProps(sec);
   if (shape === 'T' || shape === 'LP') return stripProps(shape, sec);
+  if (shape === 'PL') {
+    const { b, t } = sec;
+    return { shape, A: b * t, Iy: b * t ** 3 / 12, Iz: t * b ** 3 / 12, J: b * t ** 3 / 6,
+             Asy: 5 / 6 * b * t, Asz: 5 / 6 * b * t, Wt: b * t ** 2 / 6, fibre: 'corners', ymax: b / 2, zmax: t / 2 };
+  }
   if (shape === 'TI') return flangedProps(sec);
   throw new Error(`${shape} sections are not in the solver yet; use ${SOLVER_SHAPES.join(', ')}`);
 }

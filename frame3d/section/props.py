@@ -25,6 +25,12 @@ it bends about the axis parallel to the plate: Iyz is left out on purpose.
 A free angle is L. TI is T with a lower flange: a strip of plate with a
 flanged stiffener under it. An angle stiffener is taken as TI too, because
 the plate stops it from bending sideways.
+
+PL is a strip of a plate that is modelled as a grid of strips both ways. Its
+J is b t^3 / 6, half of a free flat bar: the twist of the plate is shared by
+the two sets of strips (Hambly, Bridge Deck Behaviour, slab grillage).
+Poisson coupling is left out: in a square simply supported panel the moment
+is 11 % low, in a long panel it is close to exact.
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI')
+SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL')
 
 
 @dataclass(frozen=True)
@@ -175,6 +181,11 @@ def section_props(sec: dict) -> Props:
         return _angle(sec['d'], sec['b'], sec['t'])
     if shape in ('T', 'LP'):
         return _strip(shape, sec['d'], sec['b'], sec['tf'], sec['tw'])
+    if shape == 'PL':
+        b, t = sec['b'], sec['t']
+        return Props(shape, A=b * t, Iy=b * t**3 / 12, Iz=t * b**3 / 12, J=b * t**3 / 6,
+                     Asy=5 / 6 * b * t, Asz=5 / 6 * b * t, Wt=b * t**2 / 6,
+                     fibre='corners', ymax=b / 2, zmax=t / 2)
     if shape == 'TI':
         return _flanged(*(sec[k] for k in ('d', 'b', 'tf', 'tw', 'bf', 'tb')))
     raise ValueError(f'{shape} sections are not in the solver yet; use {", ".join(SOLVER_SHAPES)}')

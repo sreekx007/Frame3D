@@ -118,6 +118,12 @@ export function flangedTee({ d, b, tf, tw, bf, tb }) {
     [-y, z], [-w, z], [-w, tb], [-f, tb]]);
 }
 
+export function plateStrip({ b, t }) {
+  positive('PL', { b, t });
+  const y = b / 2, z = t / 2;
+  return centred('PL', [[-y, -z], [y, -z], [y, z], [-y, z]]);
+}
+
 // Shape key -> builder and its parameter names, as outline.py's LIBRARY.
 export const LIBRARY = {
   RHS: [rhs, ['d', 'b', 'tf', 'tw']],
@@ -128,6 +134,7 @@ export const LIBRARY = {
   L:   [angle, ['d', 'b', 't']],
   T:   [tee, ['d', 'b', 'tf', 'tw']],
   LP:  [plateEdge, ['d', 'b', 'tf', 'tw']],
+  PL:  [plateStrip, ['b', 't']],
   TI:  [flangedTee, ['d', 'b', 'tf', 'tw', 'bf', 'tb']],
 };
 

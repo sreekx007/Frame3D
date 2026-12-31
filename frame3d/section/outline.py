@@ -34,6 +34,7 @@ global up for a horizontal member with the default reference vector, 4.2):
     T           d along z over all, flange of width b on top, web below
     LP          plate edge: as T, but the web is under the -y edge of the flange
     TI          as T, with a lower flange bf x tb at the bottom of the web
+    PL          strip of a plate: width b along y, thickness t along z
     CHS         circle; n_seg straight segments
 """
 
@@ -241,6 +242,13 @@ def flanged_tee(d: float, b: float, tf: float, tw: float, bf: float, tb: float) 
     return _centred('TI', ext)
 
 
+def plate_strip(b: float, t: float) -> Outline:
+    """Strip of a plate, b wide and t thick, one of a two-way grid."""
+    _positive('PL', b=b, t=t)
+    y, z = b / 2, t / 2
+    return _centred('PL', [(-y, -z), (y, -z), (y, z), (-y, z)])
+
+
 # Shape keys as they appear in a model file (spec 4.5), to builder and the
 # parameter names it takes. One table so the reader and the tests cannot
 # drift from the functions.
@@ -253,6 +261,7 @@ LIBRARY = {
     'L':   (angle,     ('d', 'b', 't')),
     'T':   (tee,       ('d', 'b', 'tf', 'tw')),
     'LP':  (plate_edge, ('d', 'b', 'tf', 'tw')),
+    'PL':  (plate_strip, ('b', 't')),
     'TI':  (flanged_tee, ('d', 'b', 'tf', 'tw', 'bf', 'tb')),
 }
 
