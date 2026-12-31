@@ -155,34 +155,57 @@ function materialOf(model, e, id) {
   return { key, E: m.E, G: m.E / (2 * (1 + m.nu)) };
 }
 
-// Solve A x = b in place by Gaussian elimination with partial pivoting.
+// Node order that keeps the band of the stiffness matrix narrow (reverse
+// Cuthill-McKee): breadth first from a node at the rim, then turned round.
+function nodeOrder(n, pairs) {
+  const near = Array.from({ length: n }, () => new Set());
+  for (const [a, b] of pairs) if (a !== b) { near[a].add(b); near[b].add(a); }
+  const walk = (from, seen) => {
+    const out = [from]; seen[from] = 1;
+    for (let q = 0; q < out.length; q++) {
+      for (const v of [...near[out[q]]].filter(v => !seen[v]).sort((a, b) => near[a].size - near[b].size)) { seen[v] = 1; out.push(v); }
+    }
+    return out;
+  };
+  const seen = new Uint8Array(n), order = [];
+  for (let s = 0; s < n; s++) {
+    if (seen[s]) continue;
+    let from = s;
+    for (let k = 0; k < 2; k++) from = walk(from, Uint8Array.from(seen)).at(-1);
+    order.push(...walk(from, seen));
+  }
+  return order.reverse();
+}
+
+// Solve K x = b for a symmetric matrix kept as a skyline: rows[i] holds
+// columns first[i] .. i. L D L^T in place, no pivoting, which is stable for
+// the positive definite matrix of a structure that is held.
 // A pivot below tol x the largest diagonal means a mechanism; the DOF is
 // named so the user can see what is unrestrained.
-function solveDense(A, b, names) {
-  const n = b.length;
-  const scale = Math.max(...A.map((r, i) => Math.abs(r[i])), 0);
+function solveSkyline(rows, first, b, names) {
+  const n = b.length, D = new Float64Array(n);
+  let scale = 0;
+  for (let i = 0; i < n; i++) scale = Math.max(scale, Math.abs(rows[i][i - first[i]]));
   const tol = 1e-10 * scale;
-  const order = [...Array(n).keys()];
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    if (!(Math.abs(A[p][c]) > tol)) {
-      throw new AnalysisError(`the model can move without resisting (a mechanism): ${names[order[c]]} is not restrained. Add supports or members.`);
+  for (let i = 0; i < n; i++) {
+    const row = rows[i], fi = first[i];
+    for (let j = fi; j < i; j++) {
+      const other = rows[j], fj = first[j];
+      let s = row[j - fi];
+      for (let k = Math.max(fi, fj); k < j; k++) s -= row[k - fi] * other[k - fj];
+      row[j - fi] = s;
     }
-    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]]; [order[c], order[p]] = [order[p], order[c]];
-    for (let r = c + 1; r < n; r++) {
-      const f = A[r][c] / A[c][c];
-      if (!f) continue;
-      for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
-      b[r] -= f * b[c];
+    let d = row[i - fi];
+    for (let j = fi; j < i; j++) { const g = row[j - fi], l = g / D[j]; d -= g * l; row[j - fi] = l; }
+    if (!(d > tol)) {
+      throw new AnalysisError(`the model can move without resisting (a mechanism): ${names[i]} is not restrained. Add supports or members.`);
     }
+    D[i] = d;
   }
-  const x = new Array(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let s = b[r];
-    for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k];
-    x[r] = s / A[r][r];
-  }
+  const x = Float64Array.from(b);
+  for (let i = 0; i < n; i++) for (let j = first[i]; j < i; j++) x[i] -= rows[i][j - first[i]] * x[j];
+  for (let i = 0; i < n; i++) x[i] /= D[i];
+  for (let i = n - 1; i >= 0; i--) for (let j = first[i]; j < i; j++) x[j] -= rows[i][j - first[i]] * x[i];
   return x;
 }
 
@@ -195,7 +218,6 @@ export function analyse(model, caseName) {
   if (!nodeIds.length) throw new AnalysisError('the model has no nodes');
   const index = new Map(nodeIds.map((n, k) => [n, k]));
   const nd = 6 * nodeIds.length;
-  const K = Array.from({ length: nd }, () => new Array(nd).fill(0));
 
   const elems = [];
   for (const [id, e] of Object.entries(model.members)) {
@@ -219,8 +241,7 @@ export function analyse(model, caseName) {
       kg = Array.from({ length: 12 }, (_, c) => toNodes(ei, ej, half.map(row => row[c])));
     }
     const map = [...DOFS.map((_, d) => 6 * index.get(e.i) + d), ...DOFS.map((_, d) => 6 * index.get(e.j) + d)];
-    for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) K[map[r]][map[c]] += kg[r][c];
-    elems.push({ id, e, L, R, Re, al, k, p, pe, map, ei, ej, E: mat.E, G: mat.G, material: mat.key });
+    elems.push({ id, e, L, R, Re, al, k, kg, p, pe, map, ei, ej, E: mat.E, G: mat.G, material: mat.key });
   }
 
   // Loads.
@@ -250,18 +271,34 @@ export function analyse(model, caseName) {
     if (s.spring || s.prescribed) throw new AnalysisError(`support ${n}: springs and prescribed displacements are not in the solver yet`);
     for (const d of s.fix) fixed[6 * index.get(n) + DOFS.indexOf(d)] = true;
   }
-  const free = [...Array(nd).keys()].filter(i => !fixed[i]);
+  const free = nodeOrder(nodeIds.length, elems.map(x => [index.get(x.e.i), index.get(x.e.j)]))
+    .flatMap(k => DOFS.map((_, d) => 6 * k + d)).filter(i => !fixed[i]);
   const names = free.map(i => `${nodeIds[Math.floor(i / 6)]} ${DOFS[i % 6]}`);
   // A node no member reaches: every DOF is a mechanism; say so plainly.
   const used = new Set(elems.flatMap(x => [x.e.i, x.e.j]));
   const lone = nodeIds.filter(n => !used.has(n) && !DOFS.every((_, d) => fixed[6 * index.get(n) + d]));
   if (lone.length) throw new AnalysisError(`node${lone.length > 1 ? 's' : ''} ${lone.join(', ')} ${lone.length > 1 ? 'are' : 'is'} not on any member; delete or connect`);
 
-  const Kff = free.map(r => free.map(c => K[r][c]));
-  const uf = solveDense(Kff, free.map(i => F[i]), names);
+  const place = new Int32Array(nd).fill(-1);
+  free.forEach((i, k) => { place[i] = k; });
+  const first = free.map((_, k) => k);
+  for (const x of elems) {
+    const at = x.map.map(i => place[i]).filter(k => k >= 0), low = Math.min(...at);
+    for (const k of at) first[k] = Math.min(first[k], low);
+  }
+  const rows = first.map((f, k) => new Float64Array(k - f + 1));
+  for (const x of elems) {
+    for (let r = 0; r < 12; r++) {
+      const i = place[x.map[r]];
+      if (i < 0) continue;
+      for (let c = 0; c < 12; c++) { const j = place[x.map[c]]; if (j >= 0 && j <= i) rows[i][j - first[i]] += x.kg[r][c]; }
+    }
+  }
+  const uf = solveSkyline(rows, first, free.map(i => F[i]), names);
   const u = new Array(nd).fill(0);
   free.forEach((i, k) => { u[i] = uf[k]; });
-  const KU = matVec(K, u);
+  const KU = new Array(nd).fill(0);
+  for (const x of elems) matVec(x.kg, x.map.map(i => u[i])).forEach((v, d) => { KU[x.map[d]] += v; });
 
   const disp = Object.fromEntries(nodeIds.map((n, k) => [n, u.slice(6 * k, 6 * k + 6)]));
   const reactions = {};

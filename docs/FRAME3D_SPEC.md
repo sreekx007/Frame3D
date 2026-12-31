@@ -918,7 +918,9 @@ Frame3D stays the source: change it here, run the script, commit there.
 12-DOF Timoshenko element of 6.1 (φ from the shear areas below),
 transformation of 6.2 with the default local axes of 4.2, dense
 assembly, supports by partition (D10), Gaussian elimination with
-partial pivoting. A pivot below 1e-10 of the largest diagonal stops the
+partial pivoting in Python. The viewer keeps a skyline (nodes in reverse
+Cuthill-McKee order, L D L^T, no pivoting), so that plates with many
+stiffeners solve in the browser; the parity tests compare the two. A pivot below 1e-10 of the largest diagonal stops the
 run and names the DOF that is free to move ("a mechanism"); a node on no
 member is named too. Reactions are K u − F at the fixed DOFs. Member end
 forces f = k T u; internal forces at end i are −f_i, at end j +f_j
