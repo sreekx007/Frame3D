@@ -36,8 +36,12 @@
 // the two sets of strips (Hambly, Bridge Deck Behaviour, slab grillage).
 // Poisson coupling is left out: in a square simply supported panel the moment
 // is 11 % low, in a long panel it is close to exact.
+//
+// FB is one free solid rectangle, a flat bar or a thick plate on edge. J is
+// the series of Saint-Venant cut after its fifth-power term (Roark), and
+// Wt = J / thickness.
 
-export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL'];
+export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL', 'FB'];
 
 function rhsProps(d, b, tf, tw) {
   const hi = d - 2 * tf, bi = b - 2 * tw;
@@ -151,6 +155,12 @@ export function sectionProps(sec) {
     const { b, t } = sec;
     return { shape, A: b * t, Iy: b * t ** 3 / 12, Iz: t * b ** 3 / 12, J: b * t ** 3 / 6,
              Asy: 5 / 6 * b * t, Asz: 5 / 6 * b * t, Wt: b * t ** 2 / 6, fibre: 'corners', ymax: b / 2, zmax: t / 2 };
+  }
+  if (shape === 'FB') {
+    const { d, b } = sec, big = Math.max(d, b), t = Math.min(d, b);
+    const J = big * t ** 3 * (1 / 3 - 0.21 * t / big * (1 - (t / big) ** 4 / 12));
+    return { shape, A: b * d, Iy: b * d ** 3 / 12, Iz: d * b ** 3 / 12, J,
+             Asy: 5 / 6 * b * d, Asz: 5 / 6 * b * d, Wt: J / t, fibre: 'corners', ymax: b / 2, zmax: d / 2 };
   }
   if (shape === 'TI') return flangedProps(sec);
   throw new Error(`${shape} sections are not in the solver yet; use ${SOLVER_SHAPES.join(', ')}`);

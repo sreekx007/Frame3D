@@ -31,6 +31,9 @@ J is b t^3 / 6, half of a free flat bar: the twist of the plate is shared by
 the two sets of strips (Hambly, Bridge Deck Behaviour, slab grillage).
 Poisson coupling is left out: in a square simply supported panel the moment
 is 11 % low, in a long panel it is close to exact.
+
+FB is one free solid rectangle, a flat bar or a thick plate on edge. J is the
+series of Saint-Venant cut after its fifth-power term (within 0.5 %, Roark), and Wt = J / thickness.
 """
 
 from __future__ import annotations
@@ -38,7 +41,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL')
+SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI', 'PL', 'FB')
 
 
 @dataclass(frozen=True)
@@ -186,6 +189,13 @@ def section_props(sec: dict) -> Props:
         return Props(shape, A=b * t, Iy=b * t**3 / 12, Iz=t * b**3 / 12, J=b * t**3 / 6,
                      Asy=5 / 6 * b * t, Asz=5 / 6 * b * t, Wt=b * t**2 / 6,
                      fibre='corners', ymax=b / 2, zmax=t / 2)
+    if shape == 'FB':
+        d, b = sec['d'], sec['b']
+        big, t = max(d, b), min(d, b)
+        J = big * t**3 * (1 / 3 - 0.21 * t / big * (1 - (t / big)**4 / 12))
+        return Props(shape, A=b * d, Iy=b * d**3 / 12, Iz=d * b**3 / 12, J=J,
+                     Asy=5 / 6 * b * d, Asz=5 / 6 * b * d, Wt=J / t,
+                     fibre='corners', ymax=b / 2, zmax=d / 2)
     if shape == 'TI':
         return _flanged(*(sec[k] for k in ('d', 'b', 'tf', 'tw', 'bf', 'tb')))
     raise ValueError(f'{shape} sections are not in the solver yet; use {", ".join(SOLVER_SHAPES)}')

@@ -326,3 +326,15 @@ def test_python_equals_browser_solver_and_equilibrium(build):
 def test_refusals(load, msg):
     with pytest.raises(AnalysisError, match=msg):
         analyse(_beam(4.0, member=[load]), 'LC')
+
+
+def test_flat_bar_properties():
+    """Free rectangle against the exact torsion series of Saint-Venant."""
+    import math
+    from frame3d.section.props import section_props
+    for d, b in ((0.35, 0.10), (0.2, 0.2), (0.1, 0.35)):
+        p = section_props({'shape': 'FB', 'd': d, 'b': b})
+        big, t = max(d, b), min(d, b)
+        exact = big * t**3 / 3 * (1 - 192 * t / (math.pi**5 * big) * sum(math.tanh(n * math.pi * big / (2 * t)) / n**5 for n in range(1, 40, 2)))
+        assert abs(p.J / exact - 1) < 0.005
+        assert abs(p.Iy / (b * d**3 / 12) - 1) < 1e-12 and abs(p.Iz / (d * b**3 / 12) - 1) < 1e-12
