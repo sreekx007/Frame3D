@@ -22,7 +22,9 @@ element bends in those axes; forces and stresses stay in y, z.
 T and LP are strips of plate with a skirt under them (D20). LP is an angle,
 but one leg is part of a wide plate that stops it from bending sideways, so
 it bends about the axis parallel to the plate: Iyz is left out on purpose.
-A free angle is L.
+A free angle is L. TI is T with a lower flange: a strip of plate with a
+flanged stiffener under it. An angle stiffener is taken as TI too, because
+the plate stops it from bending sideways.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP')
+SOLVER_SHAPES = ('RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI')
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,7 @@ class Props:
     Asy: float
     Asz: float
     Wt: float            # torsion: tau = T / Wt
-    fibre: str           # 'corners' (box, I), 'round' (pipe) or 'points' (C, L, T, LP)
+    fibre: str           # 'corners' (box, I), 'round' (pipe) or 'points' (C, L, T, LP, TI)
     ymax: float = 0.0
     zmax: float = 0.0
     r: float = 0.0
@@ -71,6 +73,20 @@ def _strip(shape, d, b, tf, tw) -> Props:
     return Props(shape, A=A, Iy=Iy, Iz=Iz, J=J,
                  Asy=5 / 6 * b * tf, Asz=(d - tf / 2) * tw,
                  Wt=J / max(tf, tw), fibre='points', pts=pts)
+
+
+def _flanged(d, b, tf, tw, bf, tb) -> Props:
+    """TI: plate strip b x tf on top, web tw, lower flange bf x tb."""
+    h = d - tf - tb
+    parts = ((b * tf, d - tf / 2, tf, b), (h * tw, tb + h / 2, h, tw), (bf * tb, tb / 2, tb, bf))
+    A = sum(a for a, *_ in parts)
+    zc = sum(a * z for a, z, *_ in parts) / A
+    dw = d - (tf + tb) / 2
+    J = (b * tf**3 + bf * tb**3 + dw * tw**3) / 3
+    return Props('TI', A=A, Iy=sum(a * v**2 / 12 + a * (z - zc)**2 for a, z, v, _ in parts),
+                 Iz=sum(a * w**2 / 12 for a, _, _, w in parts), J=J,
+                 Asy=5 / 6 * (b * tf + bf * tb), Asz=dw * tw, Wt=J / max(tf, tw, tb), fibre='points',
+                 pts=tuple((y, z - zc) for y, z in ((-b / 2, d), (b / 2, d), (-bf / 2, 0.0), (bf / 2, 0.0))))
 
 
 def _channel(d, b, tf, tw) -> Props:
@@ -159,6 +175,8 @@ def section_props(sec: dict) -> Props:
         return _angle(sec['d'], sec['b'], sec['t'])
     if shape in ('T', 'LP'):
         return _strip(shape, sec['d'], sec['b'], sec['tf'], sec['tw'])
+    if shape == 'TI':
+        return _flanged(*(sec[k] for k in ('d', 'b', 'tf', 'tw', 'bf', 'tb')))
     raise ValueError(f'{shape} sections are not in the solver yet; use {", ".join(SOLVER_SHAPES)}')
 
 

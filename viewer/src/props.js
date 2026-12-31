@@ -27,9 +27,11 @@
 // T and LP are strips of plate with a skirt under them (D20). LP is an
 // angle, but one leg is part of a wide plate that stops it from bending
 // sideways, so it bends about the axis parallel to the plate: Iyz is left
-// out on purpose. A free angle is L.
+// out on purpose. A free angle is L. TI is T with a lower flange: a strip of
+// plate with a flanged stiffener under it. An angle stiffener is taken as TI
+// too, because the plate stops it from bending sideways.
 
-export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP'];
+export const SOLVER_SHAPES = ['RHS', 'SHS', 'CHS', 'I', 'C', 'L', 'T', 'LP', 'TI'];
 
 function rhsProps(d, b, tf, tw) {
   const hi = d - 2 * tf, bi = b - 2 * tw;
@@ -60,6 +62,19 @@ function stripProps(shape, { d, b, tf, tw }) {
   return { shape, A, Iy, Iz, J, Asy: 5 / 6 * b * tf, Asz: (d - tf / 2) * tw,
            Wt: J / Math.max(tf, tw), fibre: 'points',
            pts: [[-b / 2, d], [b / 2, d], [y2 - tw / 2, 0], [y2 + tw / 2, 0]].map(([y, z]) => [y - yc, z - zc]) };
+}
+
+// TI: plate strip b x tf on top, web tw, lower flange bf x tb.
+function flangedProps({ d, b, tf, tw, bf, tb }) {
+  const h = d - tf - tb, dw = d - (tf + tb) / 2;
+  const parts = [[b * tf, d - tf / 2, tf, b], [h * tw, tb + h / 2, h, tw], [bf * tb, tb / 2, tb, bf]];
+  const A = parts.reduce((s, [a]) => s + a, 0), zc = parts.reduce((s, [a, z]) => s + a * z, 0) / A;
+  const Iy = parts.reduce((s, [a, z, v]) => s + a * v ** 2 / 12 + a * (z - zc) ** 2, 0);
+  const Iz = parts.reduce((s, [a, , , w]) => s + a * w ** 2 / 12, 0);
+  const J = (b * tf ** 3 + bf * tb ** 3 + dw * tw ** 3) / 3;
+  return { shape: 'TI', A, Iy, Iz, J, Asy: 5 / 6 * (b * tf + bf * tb), Asz: dw * tw,
+           Wt: J / Math.max(tf, tw, tb), fibre: 'points',
+           pts: [[-b / 2, d], [b / 2, d], [-bf / 2, 0], [bf / 2, 0]].map(([y, z]) => [y, z - zc]) };
 }
 
 // Channel: web tw at the -y side, flanges b x tf towards +y.
@@ -126,6 +141,7 @@ export function sectionProps(sec) {
   if (shape === 'C') return channelProps(sec);
   if (shape === 'L') return angleProps(sec);
   if (shape === 'T' || shape === 'LP') return stripProps(shape, sec);
+  if (shape === 'TI') return flangedProps(sec);
   throw new Error(`${shape} sections are not in the solver yet; use ${SOLVER_SHAPES.join(', ')}`);
 }
 

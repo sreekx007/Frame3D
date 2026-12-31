@@ -33,6 +33,7 @@ global up for a horizontal member with the default reference vector, 4.2):
     L           leg d along z, leg b along y, heel at (-y, -z)
     T           d along z over all, flange of width b on top, web below
     LP          plate edge: as T, but the web is under the -y edge of the flange
+    TI          as T, with a lower flange bf x tb at the bottom of the web
     CHS         circle; n_seg straight segments
 """
 
@@ -228,6 +229,18 @@ def plate_edge(d: float, b: float, tf: float, tw: float) -> Outline:
     return _centred('LP', ext)
 
 
+def flanged_tee(d: float, b: float, tf: float, tw: float, bf: float, tb: float) -> Outline:
+    """Strip of plate b x tf on top, web tw, lower flange bf x tb, overall
+    depth d. A strip of plate with a T-bar stiffener welded under it."""
+    _positive('TI', d=d, b=b, tf=tf, tw=tw, bf=bf, tb=tb)
+    if tf + tb >= d or tw > b or tw > bf:
+        raise ValueError('TI: flanges or web do not fit the overall size')
+    y, w, f, z = b / 2, tw / 2, bf / 2, d - tf
+    ext = [(-f, 0), (f, 0), (f, tb), (w, tb), (w, z), (y, z), (y, d), (-y, d),
+           (-y, z), (-w, z), (-w, tb), (-f, tb)]
+    return _centred('TI', ext)
+
+
 # Shape keys as they appear in a model file (spec 4.5), to builder and the
 # parameter names it takes. One table so the reader and the tests cannot
 # drift from the functions.
@@ -240,6 +253,7 @@ LIBRARY = {
     'L':   (angle,     ('d', 'b', 't')),
     'T':   (tee,       ('d', 'b', 'tf', 'tw')),
     'LP':  (plate_edge, ('d', 'b', 'tf', 'tw')),
+    'TI':  (flanged_tee, ('d', 'b', 'tf', 'tw', 'bf', 'tb')),
 }
 
 

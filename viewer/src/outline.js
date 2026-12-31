@@ -110,6 +110,14 @@ export function plateEdge({ d, b, tf, tw }) {
   return centred('LP', [[0, 0], [tw, 0], [tw, z], [b, z], [b, d], [0, d]]);
 }
 
+export function flangedTee({ d, b, tf, tw, bf, tb }) {
+  positive('TI', { d, b, tf, tw, bf, tb });
+  if (tf + tb >= d || tw > b || tw > bf) throw new Error('TI: flanges or web do not fit the overall size');
+  const y = b / 2, w = tw / 2, f = bf / 2, z = d - tf;
+  return centred('TI', [[-f, 0], [f, 0], [f, tb], [w, tb], [w, z], [y, z], [y, d], [-y, d],
+    [-y, z], [-w, z], [-w, tb], [-f, tb]]);
+}
+
 // Shape key -> builder and its parameter names, as outline.py's LIBRARY.
 export const LIBRARY = {
   RHS: [rhs, ['d', 'b', 'tf', 'tw']],
@@ -120,6 +128,7 @@ export const LIBRARY = {
   L:   [angle, ['d', 'b', 't']],
   T:   [tee, ['d', 'b', 'tf', 'tw']],
   LP:  [plateEdge, ['d', 'b', 'tf', 'tw']],
+  TI:  [flangedTee, ['d', 'b', 'tf', 'tw', 'bf', 'tb']],
 };
 
 // RHS given as {d, b, t}: the same as tf = tw = t.

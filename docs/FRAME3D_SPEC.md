@@ -306,6 +306,7 @@ removes the question.
 | `L` | d, b, t, r | angle; non-principal (D11) |
 | `T` | d, b, tf, tw | plate strip b × tf on top, skirt tw below, d overall (D20) |
 | `LP` | d, b, tf, tw | plate edge: as `T` with the skirt under the −y edge; for the other hand, run the member the other way (D20) |
+| `TI` | d, b, tf, tw, bf, tb | as `T` with a lower flange bf × tb: plate strip with a T-bar or angle stiffener (D20) |
 | `RHS` | d, b, tf, tw, r_out | includes SHS. Flange plates tf (top and bottom) and web plates tw (sides) may differ; one wall `t` is the same as tf = tw = t, and equal walls are written as `t` so existing files and names (RHS600x300x20) are unchanged. Unequal walls are named RHS600x300x25x16 (d × b × tf × tw) |
 | `CHS` | D, t | includes pipe |
 | `rect` | d, b | solid |
@@ -948,6 +949,7 @@ about z (uses b).
 | CHS (D, t) | exact | 2 I | A/2 / A/2 | Wt = 2 I / (D/2) |
 | I (d, b, tf, tw) | exact, no root radius | (2 b tf³ + (d − tf) tw³) / 3 | 5/6 · 2 b tf / (d − tf) tw | Wt = J / max(tf, tw) |
 | T, LP (d, b, tf, tw) | exact; LP about axes parallel to its legs, I_yz left out (D20) | (b tf³ + (d − tf/2) tw³) / 3 | 5/6 · b tf / (d − tf/2) tw | Wt = J / max(tf, tw) |
+| TI (d, b, tf, tw, bf, tb) | exact | (b tf³ + bf tb³ + (d − (tf + tb)/2) tw³) / 3 | 5/6 · (b tf + bf tb) / (d − (tf + tb)/2) tw | Wt = J / max(tf, tw, tb) |
 
 Stress at each member end: σ = N/A + My z / Iy − Mz y / Iz, largest |σ|
 over the four outline corners (box, I), the flange corners and the skirt

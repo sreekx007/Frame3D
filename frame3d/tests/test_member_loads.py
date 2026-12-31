@@ -25,6 +25,8 @@ RHS = {'shape': 'RHS', 'd': 0.6, 'b': 0.3, 't': 0.02}
 TEE = {'shape': 'T', 'd': 0.525, 'b': 0.48, 'tf': 0.025, 'tw': 0.02}
 EDGE = {'shape': 'LP', 'd': 0.525, 'b': 0.26, 'tf': 0.025, 'tw': 0.02}
 
+FLANGED = {'shape': 'TI', 'd': 0.345, 'b': 0.48, 'tf': 0.025, 'tw': 0.012, 'bf': 0.1, 'tb': 0.02}
+
 
 def _beam(L, n=1, sec=RHS, fix_j=DOFS, **case):
     """Fixed at A; n members along +X."""
@@ -49,7 +51,7 @@ def _polygon(pts):
     return A, Iy, Iz, Iyz
 
 
-@pytest.mark.parametrize('sec', [TEE, EDGE], ids=['T', 'LP'])
+@pytest.mark.parametrize('sec', [TEE, EDGE, FLANGED], ids=['T', 'LP', 'TI'])
 def test_strip_sections_equal_their_outline(sec):
     p = section_props(sec)
     par = {k: v for k, v in sec.items() if k != 'shape'}
@@ -57,7 +59,7 @@ def test_strip_sections_equal_their_outline(sec):
     A, Iy, Iz, Iyz = _polygon(o.exterior)
     assert (p.A, p.Iy, p.Iz) == pytest.approx((A, Iy, Iz), rel=1e-12)
     # T: y, z are principal. LP: they are not; Iyz is left out on purpose (D20).
-    assert (abs(Iyz) < 1e-15) == (sec['shape'] == 'T')
+    assert (abs(Iyz) < 1e-15) == (sec['shape'] != 'LP')
     # The stress points are the extreme corners of the outline drawn.
     ys, zs = np.array(o.exterior).T
     assert max(z for _, z in p.pts) == pytest.approx(zs.max())
@@ -213,7 +215,14 @@ def _open_sections():
     return m
 
 
-@pytest.mark.parametrize('build', [_everything, _open_sections])
+def _flanged_stiffeners():
+    """The same frame with a flanged stiffener under a strip of plate."""
+    m = _everything()
+    m['sections']['T'] = FLANGED
+    return m
+
+
+@pytest.mark.parametrize('build', [_everything, _open_sections, _flanged_stiffeners])
 def test_python_equals_browser_solver_and_equilibrium(build):
     m = build()
     py = analyse(m, 'LC')
