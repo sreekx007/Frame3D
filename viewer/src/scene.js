@@ -214,12 +214,15 @@ export function createScene(canvas, labelHost) {
         });
       }
     };
+    // opts.labels: a Set of member ids that get a label, and then no node
+    // labels. Thousands of labels are slow, and nobody can read them.
     later.labels = () => {
       for (const m of bundle.members) {
+        if (opts.labels && !opts.labels.has(m.id)) continue;
         const [pi, pj] = memberEnds(bundle, m);
         groups.labels.add(label(m.id, new THREE.Vector3(...pi).lerp(new THREE.Vector3(...pj), 0.5), 'member'));
       }
-      for (const [id, p] of bundle.nodes) groups.labels.add(label(id, new THREE.Vector3(...p), 'node'));
+      if (!opts.labels) for (const [id, p] of bundle.nodes) groups.labels.add(label(id, new THREE.Vector3(...p), 'node'));
     };
     for (const k of Object.keys(later)) if (groups[k].visible) make(k);
 
