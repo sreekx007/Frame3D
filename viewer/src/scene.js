@@ -72,11 +72,17 @@ export function createScene(canvas, labelHost) {
   const resultMat = new THREE.LineBasicMaterial({ color: 0xd0392b, depthTest: false });
   function setResultLines(lines) {
     for (const o of [...results.children]) { o.geometry?.dispose(); results.remove(o); }
-    for (const pts of lines ?? []) {
-      const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(...p)));
-      results.add(new THREE.Line(g, resultMat));
-    }
+    const at = [];
+    for (const pts of lines ?? []) for (let k = 1; k < pts.length; k++) at.push(...pts[k - 1], ...pts[k]);
+    if (!at.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3));
+    results.add(new THREE.LineSegments(g, resultMat));
   }
+
+  // Groups that are filled when they are first shown: name -> function.
+  const later = {};
+  const make = name => { const f = later[name]; delete later[name]; f?.(); };
 
   const state = { view: 'iso', bounds: null };
   const size = new THREE.Vector2();
@@ -111,6 +117,7 @@ export function createScene(canvas, labelHost) {
   // as the editor's grid, so an empty model still frames its grid.
   function load(bundle, opts = {}) {
     clear();
+    highlight(null);
     const b = state.bounds = withPoints(bundle.nodes.size ? modelBounds(bundle) : null,
                                         opts.extraPoints ?? [], modelBounds(bundle).pad);
     const span = Math.max(...b.hi.map((h, i) => h - b.lo[i]));
@@ -135,64 +142,86 @@ export function createScene(canvas, labelHost) {
       vertexColors: true, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
-    const paint = (geo, cols) => geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols.flat()), 3));
     const edgeMat = new THREE.LineBasicMaterial({ color: css('--edge') || '#2b3440' });
     const lineMat = new THREE.LineBasicMaterial({ color: css('--line') || '#c0392b' });
 
+    // One mesh per material for the whole model, and one object for all edges
+    // and one for all centrelines: a frame costs a few draw calls whatever
+    // the number of members. memberOf() finds the member of a triangle.
+    const soup = new Map(), edgePts = [], linePts = [];
+    const soupOf = mat => { if (!soup.has(mat)) soup.set(mat, { pos: [], col: [], idx: [], faces: [], n: 0 }); return soup.get(mat); };
+    const pour = (mat, id, pos, idx, cols) => {
+      const o = soupOf(mat);
+      o.pos.push(pos); if (cols) o.col.push(new Float32Array(cols.flat()));
+      o.idx.push(Uint32Array.from(idx, v => v + o.n)); o.n += pos.length / 3;
+      for (let k = 0; k < idx.length / 3; k++) o.faces.push(id);
+    };
     for (const m of bundle.members) {
       const sec = bundle.sections[m.section];
-      const [pi, pj] = memberEnds(bundle, m);
+      const [pi, pj] = memberEnds(bundle, m), mat = opts.colour ? colourMat : steelOf(m);
 
       // Side walls (geom.js); per-quad vertices, so normals come out flat.
       const g = extrudeMember(m, sec, pi);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(g.positions, 3));
-      geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
-      geo.computeVertexNormals();
-      if (opts.colour) paint(geo, extrudeField(m, sec, (s, y, z) => opts.colour(m.id, s, y, z)));
-      const mesh = new THREE.Mesh(geo, opts.colour ? colourMat : steelOf(m));
-      mesh.userData.member = m.id;
-      groups.solid.add(mesh);
-      groups.edges.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), edgeMat));
+      pour(mat, m.id, g.positions, g.indices, opts.colour && extrudeField(m, sec, (s, y, z) => opts.colour(m.id, s, y, z)));
+
+      // Edges: from the two end stations only, the ones between are flat.
+      const ends = { ...m, stations: [m.stations[0], m.stations[m.stations.length - 1]] }, e = extrudeMember(ends, sec, pi);
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', new THREE.BufferAttribute(e.positions, 3));
+      eg.setIndex(new THREE.BufferAttribute(e.indices, 1));
+      const ed = new THREE.EdgesGeometry(eg, 20);
+      edgePts.push(ed.getAttribute('position').array); eg.dispose(); ed.dispose();
 
       // End caps: triangulate the polygon-with-holes in 2D, place in 3D.
       const contour = sec.loops[0].map(([y, z]) => new THREE.Vector2(y, z));
       const holes = sec.loops.slice(1).map(h => h.map(([y, z]) => new THREE.Vector2(y, z)));
-      const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+      const tris = THREE.ShapeUtils.triangulateShape(contour, holes).flat();
       const flat = [contour, ...holes].flat();
       for (const cap of memberCaps(m, pi)) {
         const pos = new Float32Array(flat.length * 3);
         flat.forEach((p, k) => pos.set(cap.toWorld(p.x, p.y), 3 * k));
-        const cg = new THREE.BufferGeometry();
-        cg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        cg.setIndex(tris.flat());
-        cg.computeVertexNormals();
-        if (opts.colour) paint(cg, flat.map(q => opts.colour(m.id, cap.s, q.x, q.y)));
-        const capMesh = new THREE.Mesh(cg, opts.colour ? colourMat : steelOf(m));
-        capMesh.userData.member = m.id;
-        groups.solid.add(capMesh);
+        pour(mat, m.id, pos, tris, opts.colour && flat.map(q => opts.colour(m.id, cap.s, q.x, q.y)));
       }
-
-      // Centreline.
-      groups.lines.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...pi), new THREE.Vector3(...pj)]),
-        lineMat));
-
-      // Local-axis triad at mid-length: x red, y green, z blue (spec 4.2).
-      // Drawn on top of the solid so it is visible inside a closed section.
-      const mid = new THREE.Vector3(...pi).lerp(new THREE.Vector3(...pj), 0.5);
-      const len = Math.max(Math.min(0.25 * m.length, 0.08 * span), 2.5 * b.pad);
-      [[0, 0xd0392b], [1, 0x27ae60], [2, 0x2e6fd8]].forEach(([r, col]) => {
-        const a = new THREE.ArrowHelper(new THREE.Vector3(...m.frame[r]), mid, len, col, 0.22 * len, 0.1 * len);
-        a.traverse(o => { if (o.material) { o.material.depthTest = false; o.renderOrder = 10; } });
-        groups.triads.add(a);
-      });
-
-      groups.labels.add(label(m.id, mid, 'member'));
+      linePts.push(Float32Array.from([...pi, ...pj]));
     }
+    const join = (Type, parts) => { const out = new Type(parts.reduce((t, a) => t + a.length, 0)); let at = 0; for (const a of parts) { out.set(a, at); at += a.length; } return out; };
+    for (const [mat, o] of soup) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(join(Float32Array, o.pos), 3));
+      geo.setIndex(new THREE.BufferAttribute(join(Uint32Array, o.idx), 1));
+      if (o.col.length) geo.setAttribute('color', new THREE.BufferAttribute(join(Float32Array, o.col), 3));
+      else geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.faces = o.faces;
+      groups.solid.add(mesh);
+    }
+    const segments = (parts, mat) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(join(Float32Array, parts), 3)); return new THREE.LineSegments(geo, mat); };
+    if (edgePts.length) { groups.edges.add(segments(edgePts, edgeMat)); groups.lines.add(segments(linePts, lineMat)); }
 
-    for (const [id, p] of bundle.nodes) groups.labels.add(label(id, new THREE.Vector3(...p), 'node'));
-    for (const o of groups.labels.children) o.visible = groups.labels.visible;
+    // Triads and labels are many small objects, so they are made when they
+    // are first shown.
+    later.triads = () => {
+      for (const m of bundle.members) {
+        const [pi, pj] = memberEnds(bundle, m);
+        // Local-axis triad at mid-length: x red, y green, z blue (spec 4.2).
+        // Drawn on top of the solid so it is visible inside a closed section.
+        const mid = new THREE.Vector3(...pi).lerp(new THREE.Vector3(...pj), 0.5);
+        const len = Math.max(Math.min(0.25 * m.length, 0.08 * span), 2.5 * b.pad);
+        [[0, 0xd0392b], [1, 0x27ae60], [2, 0x2e6fd8]].forEach(([r, col]) => {
+          const a = new THREE.ArrowHelper(new THREE.Vector3(...m.frame[r]), mid, len, col, 0.22 * len, 0.1 * len);
+          a.traverse(o => { if (o.material) { o.material.depthTest = false; o.renderOrder = 10; } });
+          groups.triads.add(a);
+        });
+      }
+    };
+    later.labels = () => {
+      for (const m of bundle.members) {
+        const [pi, pj] = memberEnds(bundle, m);
+        groups.labels.add(label(m.id, new THREE.Vector3(...pi).lerp(new THREE.Vector3(...pj), 0.5), 'member'));
+      }
+      for (const [id, p] of bundle.nodes) groups.labels.add(label(id, new THREE.Vector3(...p), 'node'));
+    };
+    for (const k of Object.keys(later)) if (groups[k].visible) make(k);
 
     // Support symbols, sized to the model, below the section.
     const sz = Math.max(0.04 * span, 1.5 * b.pad);
@@ -364,14 +393,37 @@ export function createScene(canvas, labelHost) {
   // label -- node and member labels only; load labels stay.
   function show(name, on) {
     groups[name].visible = on;
+    if (on) make(name);
     if (name === 'labels') for (const o of groups.labels.children) o.visible = on;
   }
 
-  // Meshes a tap can hit: the extruded members (side walls and caps).
+  // Meshes a tap can hit: the extruded members (side walls and caps), and
+  // the member that a hit of a ray on them belongs to.
   const pickables = () => groups.solid.children;
+  const memberOf = hit => hit?.object.userData.faces?.[hit.faceIndex] ?? null;
+
+  // Draws the chosen members (a Set of ids) once more in another material,
+  // over the model. The faces of the model sit back a little (polygonOffset),
+  // so the copy shows.
+  const chosen = new THREE.Group();
+  scene.add(chosen);
+  function highlight(ids, material) {
+    for (const o of [...chosen.children]) { o.geometry.dispose(); chosen.remove(o); }
+    if (!ids?.size) return;
+    for (const mesh of groups.solid.children) {
+      const { faces } = mesh.userData, from = mesh.geometry.index.array, idx = [];
+      faces.forEach((id, k) => { if (ids.has(id)) idx.push(from[3 * k], from[3 * k + 1], from[3 * k + 2]); });
+      if (!idx.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', mesh.geometry.getAttribute('position').clone());
+      geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
+      geo.computeVertexNormals();
+      chosen.add(new THREE.Mesh(geo, material));
+    }
+  }
 
   return {
-    renderer, scene, persp, ortho, state, pickables, overlay, setResultLines, setLoads,
+    renderer, scene, persp, ortho, state, pickables, memberOf, highlight, overlay, setResultLines, setLoads,
     load, resize, render, fit, setView, show, cameraFor, applyTheme,
     version: THREE.REVISION,
   };

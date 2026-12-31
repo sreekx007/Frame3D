@@ -92,7 +92,7 @@ export function createUI(view, els) {
                                   -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, view.cameraFor(view.state.view));
     const hit = ray.intersectObjects(view.pickables(), false)[0];
-    showInfo(hit ? bundle.members.find(m => m.id === hit.object.userData.member) : null);
+    showInfo(hit ? bundle.members.find(m => m.id === view.memberOf(hit)) : null);
   });
 
   function showInfo(m) {

@@ -161,7 +161,7 @@ export function createEditor(view, ui, els, getBundleRaw) {
                                   -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, view.cameraFor(view.state.view));
-    return ray.intersectObjects(view.pickables(), false)[0]?.object.userData.member ?? null;
+    return view.memberOf(ray.intersectObjects(view.pickables(), false)[0]);
   }
 
   // Points a member can start or end at: the plane's grid points and every
