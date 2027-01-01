@@ -293,6 +293,11 @@ export function createEditor(view, ui, els, getBundleRaw) {
     down = null;
     if (moved <= 6 && !long) onTap(e);
   });
+  // Two quick taps are two points here, so a double tap does not centre the
+  // view (ui.js) while a model is edited. Capture: this runs before ui.js.
+  els.canvas.addEventListener('dblclick', e => {
+    if (active && view.state.view !== 'quad') e.stopImmediatePropagation();
+  }, { capture: true });
 
   // ---------------------------------------------------------------- panel
   function refreshPanel() {

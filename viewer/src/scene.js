@@ -44,6 +44,9 @@ export function createScene(canvas, labelHost) {
 
   const persp = new THREE.PerspectiveCamera(40, 1, 0.01, 1e5);
   persp.up.set(0, 0, 1);
+  // The same view without perspective. state.parallel says which of the two is used.
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e3, 1e3);
+  flat.up.set(0, 0, 1);
   const ortho = {};
   for (const [k, v] of Object.entries(ORTHO_VIEWS)) {
     const c = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e5, 1e5);
@@ -315,6 +318,25 @@ export function createScene(canvas, labelHost) {
     persp.near = d / 200; persp.far = d * 50;
     persp.lookAt(c);
     persp.updateProjectionMatrix();
+    toFlat(c);
+  }
+
+  // Gives the camera without perspective the place and the scale of the one with it, for what is at the target, and the other way round.
+  const slope = () => Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+  function toFlat(target) {
+    const d = persp.position.distanceTo(target), h = d * slope(), r = state.bounds ? radius() : d;
+    Object.assign(flat, { left: -h * persp.aspect, right: h * persp.aspect, top: h, bottom: -h, zoom: 1, near: d - 12 * r, far: d + 12 * r });
+    flat.position.copy(persp.position); flat.quaternion.copy(persp.quaternion); flat.updateProjectionMatrix();
+  }
+  function setParallel(on, target) {
+    if (on === !!state.parallel) return;
+    if (on) toFlat(target);
+    else {
+      const d = flat.top / flat.zoom / slope();
+      persp.position.copy(target).add(flat.position.clone().sub(target).setLength(d)); persp.quaternion.copy(flat.quaternion);
+      persp.near = d / 200; persp.far = d * 50; persp.updateProjectionMatrix();
+    }
+    state.parallel = on;
   }
 
   // Orthographic: the bounds' half-extent along the view's screen axes,
@@ -353,14 +375,18 @@ export function createScene(canvas, labelHost) {
     keys.forEach((k, i) => applyOrtho(k, a, quad ? common : hh[i]));
   }
 
-  function resize() {
+  function resize(keep = false) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
     labels.setSize(w, h);
-    fit();
+    if (!keep) return fit();
+    // Same camera, new shape of the canvas.
+    const a = aspectOf(w, h);
+    persp.aspect = a; persp.updateProjectionMatrix();
+    for (const cam of [flat, ...Object.values(ortho)]) { cam.left = -cam.top * a; cam.right = cam.top * a; cam.updateProjectionMatrix(); }
   }
 
-  const cameraFor = view => (view === 'iso' ? persp : ortho[view]);
+  const cameraFor = view => (view === 'iso' ? (state.parallel ? flat : persp) : ortho[view]);
 
   function render() {
     renderer.getSize(size);
@@ -427,7 +453,7 @@ export function createScene(canvas, labelHost) {
 
   return {
     renderer, scene, persp, ortho, state, pickables, memberOf, highlight, overlay, setResultLines, setLoads,
-    load, resize, render, fit, setView, show, cameraFor, applyTheme,
+    load, resize, render, fit, setView, setParallel, show, cameraFor, applyTheme,
     version: THREE.REVISION,
   };
 }

@@ -4,7 +4,9 @@
 // member info box, and the render-on-demand loop.
 //
 // Controls: three.js OrbitControls. In the 3D view one finger / left drag
-// orbits, two fingers / right drag pans, pinch / wheel zooms. In the
+// orbits, two fingers / right drag pans, pinch / wheel zooms towards the
+// pointer. setPan(true) lets one finger / left drag pan instead. Double-tap
+// a member to centre it and turn round it. In the
 // orthographic views rotation is OFF -- an elevation that can be tipped is
 // no longer an elevation -- so one finger pans and pinch zooms.
 //
@@ -22,6 +24,8 @@ export function createUI(view, els) {
   let controls = null;
   let bundle = null;
   let pending = false;
+  let pan = false;             // one-finger / left drag moves the view
+  let moved = false;           // the view was turned, moved or zoomed by hand
   let picking = true;          // off while the editor owns taps
 
   function requestRender() {
@@ -30,22 +34,25 @@ export function createUI(view, els) {
     requestAnimationFrame(() => { pending = false; view.render(); });
   }
 
-  function attachControls() {
+  function attachControls(target = null) {
     controls?.dispose();
     controls = null;
     const v = view.state.view;
     if (v === 'quad') return;                  // static panes; double-tap one to open it
     controls = new OrbitControls(view.cameraFor(v), els.canvas);
-    controls.target.copy(view.state.bounds ? centreOf(view.state.bounds) : new THREE.Vector3());
+    controls.zoomToCursor = true;
+    controls.target.copy(target ? target : view.state.bounds ? centreOf(view.state.bounds) : new THREE.Vector3());
     if (v === 'iso') {
       controls.enableRotate = true;
-      controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+      controls.mouseButtons = { LEFT: pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      controls.touches = { ONE: pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     } else {
       controls.enableRotate = false;
       controls.screenSpacePanning = true;
       controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
       controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     }
+    controls.addEventListener('start', () => { moved = true; });
     controls.addEventListener('change', requestRender);
     controls.update();
   }
@@ -55,6 +62,7 @@ export function createUI(view, els) {
   }
 
   function setView(v) {
+    moved = false;
     view.setView(v);
     els.panes?.classList.toggle('on', v === 'quad');
     for (const btn of els.views) btn.setAttribute('aria-pressed', String(btn.dataset.view === v));
@@ -68,7 +76,33 @@ export function createUI(view, els) {
     t.addEventListener('change', () => { view.show(t.dataset.layer, t.checked); requestRender(); });
     view.show(t.dataset.layer, t.checked);
   }
-  els.fit.addEventListener('click', () => { view.fit(); attachControls(); requestRender(); });
+  els.fit.addEventListener('click', () => { moved = false; view.fit(); attachControls(); requestRender(); });
+
+  function setPan(on) { pan = on; if (controls) attachControls(controls.target.clone()); }
+
+  // With or without perspective in the 3D view. The view keeps its direction and scale.
+  function setParallel(on) {
+    const at = controls ? controls.target.clone() : view.state.bounds ? centreOf(view.state.bounds) : new THREE.Vector3();
+    view.setParallel(on, at); if (view.state.view === 'iso') attachControls(at); requestRender();
+  }
+
+  // Centres a point, comes nearer, and turns round it from then on.
+  function focus(point) {
+    if (!controls) return;
+    const cam = view.cameraFor(view.state.view), step = point.clone().sub(controls.target);
+    cam.position.add(step); controls.target.copy(point);
+    if (cam.isPerspectiveCamera) cam.position.lerp(point, 0.4);
+    else { cam.zoom *= 1.6; cam.updateProjectionMatrix(); }
+    moved = true; controls.update(); requestRender();
+  }
+  els.canvas.addEventListener('dblclick', e => {
+    if (view.state.view === 'quad') return;
+    const r = els.canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), view.cameraFor(view.state.view));
+    const hit = ray.intersectObjects(view.pickables(), false)[0];
+    els.info.hidden = true;
+    if (hit) focus(hit.point);
+  });
 
   // Double-tap / double-click a pane of the four-pane view to open it.
   els.canvas.addEventListener('dblclick', e => {
@@ -120,16 +154,17 @@ export function createUI(view, els) {
     bundle = b;
     els.info.hidden = true;
     view.load(b, opts);
-    if (!opts.keepCamera) attachControls();
+    if (!opts.keepCamera) { moved = false; attachControls(); }
     requestRender();
   }
 
   function setPicking(on) { picking = on; if (!on) els.info.hidden = true; }
 
   // The canvas is sized by CSS (#stage); follow it, whatever resized it.
-  new ResizeObserver(() => { view.resize(); attachControls(); requestRender(); }).observe(els.canvas);
+  // A view that was moved by hand stays as it is.
+  new ResizeObserver(() => { view.resize(moved); if (!moved) attachControls(); requestRender(); }).observe(els.canvas);
   window.matchMedia?.('(prefers-color-scheme: dark)')
     .addEventListener?.('change', () => { view.applyTheme(); requestRender(); });
 
-  return { load, setView, requestRender, setPicking, get controls() { return controls; } };
+  return { load, setView, requestRender, setPicking, setPan, setParallel, focus, get moved() { return moved; }, get controls() { return controls; } };
 }

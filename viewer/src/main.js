@@ -27,12 +27,25 @@ const ui = createUI(view, {
   info: $('info'),
   panes: $('panes'),
 });
+// Ortho and Pan of one viewer: each button stays pressed while it is on.
+function viewTools(root, u) {
+  for (const [sel, set] of [['[data-ortho]', u.setParallel], ['[data-pan]', u.setPan]]) {
+    const b = root.querySelector(sel);
+    b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      set(on);
+    });
+  }
+}
+viewTools(document.querySelector('header'), ui);
+
 // Keep the drawing area below the toolbar, whose height changes when it
 // wraps (phone, narrow window).
 const bar = document.querySelector('header');
 new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bar', `${bar.offsetHeight}px`);
-  view.resize();
+  view.resize(ui.moved);
   ui.requestRender();
 }).observe(bar);
 view.resize();
@@ -72,6 +85,7 @@ function miniViewer(root) {
   // Not offered here: local axes and centrelines (main viewer only).
   v.show('triads', false); v.show('lines', false);
   u.setView('iso');
+  viewTools(root, u);
   return { view: v, ui: u };
 }
 const lpIds = ['back', 'name', 'node', 'nodeNote', 'Fx', 'Fy', 'Fz', 'Mx', 'My', 'Mz', 'E', 'nu', 'sup',

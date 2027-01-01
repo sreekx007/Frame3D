@@ -236,6 +236,8 @@
     <button data-view="side">Side</button>
     <button data-view="quad">4 views</button>
     <button id="fit" title="Fit model to view">Fit</button>
+    <button data-ortho aria-pressed="false" title="3D view without perspective: parallel edges stay parallel">Ortho</button>
+    <button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
     <button id="editToggle" aria-pressed="false" title="Define nodes, members and supports">Edit</button>
     <button id="loadsOpen" title="Load case, analysis and results">Load case</button>
   </div>
@@ -260,7 +262,7 @@
     <h3>Model and loads</h3>
     <div class="lp-viewer" id="lp-mv">
       <div class="lp-vbar">
-        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button>
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button><button data-ortho aria-pressed="false" title="3D view without perspective">Ortho</button><button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
         <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label>
       </div>
       <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>
@@ -316,7 +318,7 @@
       </div>
     <div class="lp-viewer" id="lp-rv">
       <div class="lp-vbar">
-        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button>
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button><button data-ortho aria-pressed="false" title="3D view without perspective">Ortho</button><button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
         <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label><label class="tog"><input type="checkbox" data-layer="edges" checked> Edges</label>
       </div>
       <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>

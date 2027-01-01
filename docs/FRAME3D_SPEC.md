@@ -575,8 +575,15 @@ bundle.
 * Tap or click a member, then a station, to open the **section panel**: a 2D
   contour over the full section mesh at that station, with the six
   resultants listed.
-* Touch: one finger orbits, two fingers pinch-zoom and pan, double-tap
-  fits the model to the view.
+* Touch: one finger orbits, two fingers pinch-zoom and pan. Zoom goes to
+  the pointer. Double-tap a member to centre it, come nearer, and turn round
+  it from then on; **Fit** brings the whole model back. While a model is
+  edited, a double tap is two taps.
+* **Pan**: one finger or the left button moves the view instead of turning it.
+* **Ortho**: the 3D view without perspective. Direction and scale stay when
+  it is switched.
+* A view that was turned, moved or zoomed by hand stays as it is when the
+  drawing area changes size.
 
 **Orthographic views (D7).** A layout switch splits the canvas into four
 viewports over the **same** scene, each with its own camera. In the
