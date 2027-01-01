@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame3D Viewer</title>
+<meta name="claude:search" content="A 3D viewer for structural beam frames. Members are drawn as their true cross sections extruded along each line, with plan, front, side and 3D views, labels, local axes and tap-to-inspect member details. An Edit mode builds frames from grid lines, levels and templates (including a PLET base frame with bulkhead beam, bulkhead pipe and yoke hinges) by tapping grid points, splits members to vary their profile, adds supports and sections, and shows the model file as YAML to copy. A Load case page takes nodal forces and moments (such as pipeline loading on the bulkhead pipe end), runs a linear elastic 3D frame analysis in the browser, and shows reactions, member forces, stresses and the deflected shape. Similar to a structural analysis program.">
+<!--
+  Frame3D web viewer (spec docs/FRAME3D_SPEC.md section 8.3).
+
+  three.js is pinned by URL here and nowhere else. Changing the version is
+  a decision (D3), not a tidy-up: update the spec in the same commit.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffffe6; --fg: #1d232b; --muted: #5b6573;
+    --line-ui: #d5dbe2; --accent: #2e6fd8; --accent-fg: #ffffff;
+    --member: #8fa3b8; --edge: #2b3440; --line: #c0392b; --support: #d68910;
+    --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161b; --panel: #1b2128e6; --fg: #e6e9ee; --muted: #9aa4b2;
+      --line-ui: #2c343e; --accent: #5b93f0; --accent-fg: #0b0e12;
+      --member: #7b8fa5; --edge: #0b0e12; --line: #ff6b5a; --support: #f0a830;
+      --error: #ff8a80;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161b; --panel: #1b2128e6; --fg: #e6e9ee; --muted: #9aa4b2;
+    --line-ui: #2c343e; --accent: #5b93f0; --accent-fg: #0b0e12;
+    --member: #7b8fa5; --edge: #0b0e12; --line: #ff6b5a; --support: #f0a830;
+    --error: #ff8a80;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg);
+               color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* The drawing area starts below the toolbar; --bar is set from the
+     toolbar's real height (main.js), since it wraps on narrow screens. */
+  #stage { position: fixed; left: 0; right: 0; bottom: 0; top: var(--bar, 0px); }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  #panes { position: absolute; inset: 0; pointer-events: none; display: none;
+           grid-template: 1fr 1fr / 1fr 1fr; }
+  #panes.on { display: grid; }
+  #panes > div { border: 0.5px solid var(--line-ui); padding: 6px 8px;
+                 color: var(--muted); font-size: 12px; font-weight: 600; }
+  .lbl { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 4px;
+         border-radius: 3px; white-space: nowrap; transform: translateY(-14px); }
+  .lbl.node { color: var(--fg); background: var(--panel); border: 1px solid var(--line-ui); }
+  .lbl.member { color: var(--accent); font-weight: 600; background: var(--panel);
+                border: 1px solid var(--line-ui); }
+
+  header { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap;
+           gap: 6px 12px; align-items: center; padding: 8px 12px;
+           padding-top: max(8px, env(safe-area-inset-top));
+           background: var(--panel); border-bottom: 1px solid var(--line-ui);
+           backdrop-filter: blur(6px); }
+  #title { font-weight: 600; min-width: 0; overflow: hidden;
+           text-overflow: ellipsis; white-space: nowrap; flex: 1 1 200px; }
+  .group { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  button, select { font: inherit; color: var(--fg); background: transparent;
+                   border: 1px solid var(--line-ui); border-radius: 6px;
+                   padding: 6px 10px; min-height: 34px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg);
+                                border-color: var(--accent); }
+  label.tog { display: inline-flex; gap: 4px; align-items: center; padding: 4px 6px;
+              color: var(--muted); cursor: pointer; user-select: none; }
+  select { max-width: 100%; }
+
+  #info { position: fixed; right: 12px; bottom: 40px; margin: 0; padding: 10px 12px;
+          display: grid; grid-template-columns: auto auto; gap: 2px 12px;
+          background: var(--panel); border: 1px solid var(--line-ui); border-radius: 8px;
+          max-width: calc(100% - 24px); }
+  #info[hidden] { display: none; }
+  #info dt { color: var(--muted); }
+  #info dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #status { position: fixed; left: 12px; right: 12px;
+            bottom: max(10px, env(safe-area-inset-bottom)); color: var(--muted);
+            font-size: 12px; pointer-events: none; }
+  /* What each display colour stands for, when the bundle says (model.legend). */
+  #legend { position: fixed; left: 12px; right: 12px; bottom: calc(56px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap;
+            gap: 4px 14px; font-size: 13px; pointer-events: none; }
+  #legend span { display: inline-flex; align-items: center; gap: 6px; }
+  #legend i { width: 12px; height: 12px; border-radius: 3px; }
+  body.editing #legend { display: none; }
+  #status.error { color: var(--error); }
+
+  /* ---- Edit mode (spec 8.6) -------------------------------------------
+     Desktop: a panel on the right, drawing area beside it.
+     Phone:   a panel across the bottom half, drawing area above it.     */
+  #editor { position: fixed; right: 0; bottom: 0; top: var(--bar, 0px); width: 340px;
+            overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line-ui);
+            padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); display: none; }
+  body.editing #editor { display: block; }
+  body.editing #stage { right: 340px; }
+  body.editing #status { right: 352px; }
+  #editor details { border-bottom: 1px solid var(--line-ui); padding: 6px 0; }
+  #editor summary { font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 32px; }
+  #editor .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  #editor .row[hidden] { display: none; }
+  #editor .field { display: grid; gap: 2px; margin: 6px 0; }
+  #editor .field span { color: var(--muted); font-size: 12px; }
+  #editor .field.small { display: inline-grid; width: calc(50% - 4px); }
+  #editor .pair { display: grid; grid-template-columns: 1fr 72px; gap: 6px; }
+  #editor input, #editor textarea { font: inherit; font-size: 16px; color: var(--fg);
+            background: var(--panel); border: 1px solid var(--line-ui); border-radius: 6px;
+            padding: 6px 8px; min-height: 36px; width: 100%; }
+  #editor select { width: 100%; font-size: 16px; }
+  #editor .row select { width: auto; flex: 1 1 120px; }
+  #editor textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; height: 160px; }
+  #editor .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  #editor fieldset.secpick { border: 1px solid var(--line-ui); border-radius: 6px; margin: 8px 0; padding: 4px 8px 6px; }
+  #editor fieldset.secpick legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+  #editor fieldset.secpick .field.small { margin-right: 4px; }
+  /* Top of the edit panel: Undo/Redo and the message line stay in view
+     while the panel scrolls. */
+  #ed-top { position: sticky; top: -8px; z-index: 1; margin: -8px -12px 4px; padding: 6px 12px;
+            background: var(--panel); border-bottom: 1px solid var(--line-ui);
+            display: flex; gap: 8px; align-items: flex-start; }
+  #ed-top button { flex: none; }
+  #ed-msg { flex: 1; min-height: 36px; padding-top: 4px; font-size: 13px; line-height: 1.35; }
+  #editor input[type="checkbox"] { width: auto; min-height: 0; padding: 0; }
+  #editor label.tog { display: inline-flex; gap: 6px; align-items: center; }
+  #editor .sub { font-weight: 600; font-size: 13px; margin: 10px 0 2px; }
+  #editor .dofs { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+  #editor .dofs label.tog { padding: 2px 4px; }
+  #editor button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .sup-card { border: 1px solid var(--line-ui); border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: var(--panel); }
+  .sup-card .sup-head { display: flex; gap: 6px; align-items: center; }
+  .sup-card .sup-head input { flex: 1; }
+  .sup-card .sup-nodes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .sup-card .chip { font: 12px ui-monospace, monospace; border: 1px solid var(--line-ui); border-radius: 12px;
+                    padding: 1px 4px 1px 8px; display: inline-flex; gap: 2px; align-items: center; }
+  .sup-card .chip button, .sup-card .sup-head button { min-height: 26px; padding: 0 6px; border: 0; }
+  #editor .xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #ed-msg[data-kind="warn"] { color: var(--error); }
+  #editToggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+
+  /* ---- Load case page (spec 8.7): full screen over the model. ---- */
+  #loads { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
+           padding: 0 0 calc(24px + env(safe-area-inset-bottom)); }
+  #loads[hidden] { display: none; }
+  #lp-top { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center;
+            padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top));
+            background: var(--panel); border-bottom: 1px solid var(--line-ui); }
+  #lp-top h2 { font-size: 16px; margin: 0; }
+  #loads .lp-body { max-width: 860px; margin: 0 auto; padding: 8px 14px; }
+  #loads h3 { font-size: 15px; margin: 18px 0 6px; }
+  #loads h4 { font-size: 13px; margin: 14px 0 4px; color: var(--muted); }
+  #loads .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  #loads .field { display: grid; gap: 2px; margin: 6px 0; }
+  #loads .field span { color: var(--muted); font-size: 12px; }
+  #loads input, #loads select { font: inherit; font-size: 16px; color: var(--fg);
+            background: var(--panel); border: 1px solid var(--line-ui); border-radius: 6px;
+            padding: 6px 8px; min-height: 36px; width: 100%; }
+  #loads input[type="checkbox"] { width: auto; min-height: 0; }
+  #loads .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 360px; }
+  table.lp-in { border-collapse: collapse; width: 100%; max-width: 520px; }
+  table.lp-in th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px 4px 0; }
+  table.lp-in td { padding: 3px; }
+  #loads .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  #loads button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  #lp-msg { font-size: 13px; min-height: 18px; }
+  #lp-msg[data-kind="warn"] { color: var(--error); }
+  #lp-summary { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 6px 0; }
+  #lp-summary dt { color: var(--muted); }
+  #lp-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .lp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.lp-out { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.lp-out th, table.lp-out td { padding: 4px 8px; border-bottom: 1px solid var(--line-ui); text-align: right; }
+  table.lp-out tr:first-child th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--bg); }
+  table.lp-out th:first-child, table.lp-out td:nth-child(2), table.lp-out td:nth-child(3) { text-align: left; }
+  table.lp-out .strong { font-weight: 700; }
+  table.lp-out .warn { color: var(--error); text-align: left; }
+  body.loads-open header, body.loads-open #editor { visibility: hidden; }
+  .lp-viewer { border: 1px solid var(--line-ui); border-radius: 8px; overflow: hidden; margin: 6px 0; background: var(--bg); }
+  .lp-vbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px;
+             background: var(--panel); border-bottom: 1px solid var(--line-ui); }
+  .lp-vbar button { padding: 4px 8px; min-height: 30px; }
+  .lp-stage { position: relative; height: min(56vh, 440px); overflow: hidden; isolation: isolate; }
+  .lp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .lp-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lp-info { position: absolute; right: 8px; bottom: 8px; margin: 0; padding: 8px 10px; display: grid;
+             grid-template-columns: auto auto; gap: 2px 10px; font-size: 12px;
+             background: var(--panel); border: 1px solid var(--line-ui); border-radius: 8px; }
+  .lp-info[hidden] { display: none; }
+  .lp-info dt { color: var(--muted); }
+  .lp-info dd { margin: 0; }
+  .lbl.load { color: #b03a2e; background: var(--panel); border: 1px solid #e6b0aa; font-weight: 600; }
+  .lbl.load.moment { color: #7d3c98; border-color: #d2b4de; }
+  .lp-bar { max-width: 520px; margin: 4px 0 8px; }
+  #lp-cbar { height: 14px; border-radius: 3px; border: 1px solid var(--line-ui); }
+  #lp-cticks { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* Phone: the four-pane layout is too small to read (spec 8.3). */
+  @media (max-width: 700px) {
+    [data-view="quad"] { display: none; }
+    label.tog { padding: 4px 2px; }
+    button { padding: 6px 8px; }
+    #editor { top: auto; left: 0; width: auto; height: 48%; border-left: 0;
+              border-top: 1px solid var(--line-ui); }
+    body.editing #stage { right: 0; bottom: 48%; }
+    body.editing #status { display: none; }
+    /* The Show toggles take room the editor needs; Labels stay on. */
+    body.editing header .group[aria-label="Show"] { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="labels"></div>
+  <!-- Pane titles for the four-pane view; order matches scene.js QUAD. -->
+  <div id="panes" aria-hidden="true">
+    <div>Plan</div><div>3D</div><div>Front</div><div>Side</div>
+  </div>
+</div>
+
+<div id="legend" aria-label="Colours"></div>
+<header>
+  <div id="title">Frame3D</div>
+  <select id="example" aria-label="Example model" hidden></select>
+  <div class="group" role="group" aria-label="View">
+    <button data-view="iso">3D</button>
+    <button data-view="plan">Plan</button>
+    <button data-view="front">Front</button>
+    <button data-view="side">Side</button>
+    <button data-view="quad">4 views</button>
+    <button id="fit" title="Fit model to view">Fit</button>
+    <button data-ortho aria-pressed="false" title="3D view without perspective: parallel edges stay parallel">Ortho</button>
+    <button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
+    <button id="editToggle" aria-pressed="false" title="Define nodes, members and supports">Edit</button>
+    <button id="loadsOpen" title="Load case, analysis and results">Load case</button>
+  </div>
+  <div class="group" role="group" aria-label="Show">
+    <label class="tog"><input type="checkbox" data-layer="solid" checked> Solid</label>
+    <label class="tog"><input type="checkbox" data-layer="edges" checked> Edges</label>
+    <label class="tog"><input type="checkbox" data-layer="lines"> Centrelines</label>
+    <label class="tog"><input type="checkbox" data-layer="triads"> Local axes</label>
+    <label class="tog"><input type="checkbox" data-layer="labels" checked> Labels</label>
+    <label class="tog"><input type="checkbox" data-layer="supports" checked> Supports</label>
+  </div>
+</header>
+
+<section id="loads" hidden aria-label="Load case">
+  <div id="lp-top">
+    <button id="lp-back">← Back to model</button>
+    <h2>Load case</h2>
+  </div>
+  <div class="lp-body">
+    <label class="field"><span>Load case name</span><input id="lp-name" autocomplete="off"></label>
+
+    <h3>Model and loads</h3>
+    <div class="lp-viewer" id="lp-mv">
+      <div class="lp-vbar">
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button><button data-ortho aria-pressed="false" title="3D view without perspective">Ortho</button><button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
+        <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label>
+      </div>
+      <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>
+    </div>
+    <div class="note">Red arrows: forces, pointing at the node. Purple double-headed arrows: moments, right-hand rule. Arrow lengths are fixed; the labels give the values. Updates as you type.</div>
+
+    <h3>Bulkhead pipe end loading</h3>
+    <label class="field"><span>Applied at node</span><select id="lp-node"></select></label>
+    <div class="note" id="lp-nodeNote"></div>
+    <table class="lp-in">
+      <tr><th></th><th>X</th><th>Y</th><th>Z</th></tr>
+      <tr><th>Force (kN)</th>
+        <td><input id="lp-Fx" inputmode="decimal" autocomplete="off" aria-label="Fx kN"></td>
+        <td><input id="lp-Fy" inputmode="decimal" autocomplete="off" aria-label="Fy kN"></td>
+        <td><input id="lp-Fz" inputmode="decimal" autocomplete="off" aria-label="Fz kN"></td></tr>
+      <tr><th>Moment (kNm)</th>
+        <td><input id="lp-Mx" inputmode="decimal" autocomplete="off" aria-label="Mx kNm"></td>
+        <td><input id="lp-My" inputmode="decimal" autocomplete="off" aria-label="My kNm"></td>
+        <td><input id="lp-Mz" inputmode="decimal" autocomplete="off" aria-label="Mz kNm"></td></tr>
+    </table>
+    <div class="note">Signs follow the global axes; moments by the right-hand rule. Use negative values for loads towards −X, −Y, −Z.</div>
+
+    <h3>Material (all members)</h3>
+    <div class="pair">
+      <label class="field"><span>E (GPa)</span><input id="lp-E" inputmode="decimal" autocomplete="off"></label>
+      <label class="field"><span>Poisson ratio ν</span><input id="lp-nu" inputmode="decimal" autocomplete="off"></label>
+    </div>
+
+    <h3>Supports</h3>
+    <div class="note" id="lp-sup"></div>
+
+    <div class="row">
+      <button id="lp-save">Save to model</button>
+      <button id="lp-run" class="primary">Run analysis</button>
+    </div>
+    <div id="lp-msg" role="status"></div>
+
+    <div id="lp-results" hidden>
+      <h3>Results — linear elastic</h3>
+      <dl id="lp-summary"></dl>
+      <h4>Stress contour</h4>
+      <div class="row">
+        <select id="lp-contour" aria-label="Contour quantity" style="width:auto">
+          <option value="vm">Von Mises σvm</option>
+          <option value="sx">Normal stress σx (tension +)</option>
+        </select>
+        <label class="tog"><input type="checkbox" id="lp-rdef"> Deflected shape</label>
+      </div>
+      <div class="row">
+        <label class="tog"><input type="checkbox" id="lp-thrOn"> Show only stresses above</label>
+        <input id="lp-thr" inputmode="decimal" autocomplete="off" aria-label="Stress threshold MPa" style="width:90px">
+        <span class="note" style="margin:0">MPa — below it: grey on the model, left out of the member table</span>
+      </div>
+    <div class="lp-viewer" id="lp-rv">
+      <div class="lp-vbar">
+        <button data-view="iso">3D</button><button data-view="plan">Plan</button><button data-view="front">Front</button><button data-view="side">Side</button><button class="lp-fit">Fit</button><button data-ortho aria-pressed="false" title="3D view without perspective">Ortho</button><button data-pan aria-pressed="false" title="Drag to move the view instead of turning it">Pan</button>
+        <label class="tog"><input type="checkbox" data-layer="labels"> Labels</label><label class="tog"><input type="checkbox" data-layer="edges" checked> Edges</label>
+      </div>
+      <div class="lp-stage"><canvas></canvas><div class="lp-labels"></div><dl class="lp-info" hidden></dl></div>
+    </div>
+      <div class="lp-bar"><div id="lp-cbar"></div><div id="lp-cticks"></div><div class="note" id="lp-cnote"></div></div>
+      <div class="row">
+        <label class="tog"><input type="checkbox" id="lp-showDef" checked> Deflected shape on the main model</label>
+        <label class="field" style="width:130px;margin:0"><span>Drawing scale ×</span><input id="lp-scale" inputmode="decimal" autocomplete="off"></label>
+        <button id="lp-view">View on model</button>
+      </div>
+      <h4>Reactions (on the structure, global axes)</h4>
+      <div class="lp-scroll"><table class="lp-out" id="lp-react"></table></div>
+      <h4>Members, worst end first (internal forces, local axes; N tension +)</h4>
+      <div class="lp-scroll"><table class="lp-out" id="lp-mem"></table></div>
+      <div class="note">σ: largest axial + biaxial bending stress at the section's outer corners (pipe: outer surface). τ: torsional shear. σvm = √(σ² + 3τ²), conservative; shear from Vy, Vz is not included. Section J and shear areas are thin-wall formulas. Results for checking, not a design verification.</div>
+    </div>
+  </div>
+</section>
+
+<aside id="editor" aria-label="Model editor">
+  <div id="ed-top">
+    <button id="ed-undo" title="Undo">↶ Undo</button>
+    <button id="ed-redo" title="Redo">↷ Redo</button>
+    <div id="ed-msg" role="status">Edit mode.</div>
+  </div>
+  <div class="note" id="ed-counts"></div>
+
+  <details open>
+    <summary>Draw</summary>
+    <div class="row" role="group" aria-label="Working plane">
+      <button data-plane="plan">Plan</button>
+      <button data-plane="front">Front</button>
+      <button data-plane="side">Side</button>
+      <select id="ed-planeAt" aria-label="Plane position"></select>
+    </div>
+    <div class="row" role="group" aria-label="Tool">
+      <button data-tool="add">Add member</button>
+      <button data-tool="delete">Delete</button>
+      <button data-tool="support">Support</button>
+      <button data-tool="split">Split</button>
+      <button data-tool="assign">Assign section</button>
+      <button data-tool="move">Move node</button>
+      <button data-tool="node">Add node</button>
+    </div>
+    <div class="row" hidden id="ed-nodeRow">
+      <select id="ed-nmode" aria-label="Add node how">
+        <option value="abs">At a point</option>
+        <option value="rel">Relative to a node</option>
+      </select>
+      <div class="note" style="width:100%" id="ed-nnote">Tap a grid point on the working plane, or type a point and tap Add.</div>
+      <div class="xyz" style="width:100%">
+        <label class="field"><span id="ed-nxl">X (m)</span><input id="ed-nx" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span id="ed-nyl">Y (m)</span><input id="ed-ny" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span id="ed-nzl">Z (m)</span><input id="ed-nz" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <label class="tog" id="ed-njoinl" hidden><input type="checkbox" id="ed-njoin"> Join with a member (section above)</label>
+      <label class="tog" id="ed-nnextl" hidden><input type="checkbox" id="ed-nnext"> Then work from the new node</label>
+      <button id="ed-ngo">Add</button>
+    </div>
+    <div class="row" hidden id="ed-moveRow">
+      <div style="width:100%"><b id="ed-moveNode">No node selected</b></div>
+      <div class="xyz" style="width:100%">
+        <label class="field"><span>X (m)</span><input id="ed-mx" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Y (m)</span><input id="ed-my" inputmode="decimal" autocomplete="off"></label>
+        <label class="field"><span>Z (m)</span><input id="ed-mz" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <label class="tog"><input type="checkbox" id="ed-mfree" checked> Free ends move with it</label>
+      <button id="ed-mgo" disabled>Move</button>
+    </div>
+    <div class="row" hidden>
+      <select id="ed-splitMode" aria-label="Split how">
+        <option value="mid">At midpoint</option>
+        <option value="at">At distance from start (m)</option>
+        <option value="parts">Into equal parts</option>
+      </select>
+      <input id="ed-splitAt" inputmode="decimal" autocomplete="off" aria-label="Split value" style="flex:0 0 80px;width:80px" disabled>
+    </div>
+    <div class="row" hidden>
+      <select id="ed-support" aria-label="Support type">
+        <option value="custom">As set in Supports (name + DOFs)</option>
+        <option value="fixed">Fixed</option>
+        <option value="pinned">Pinned</option>
+        <option value="roller">Roller (uz)</option>
+        <option value="free">Free (remove)</option>
+      </select>
+      <button id="ed-supBase">All base nodes</button>
+    </div>
+    <label class="field"><span>Section (new members, Assign)</span><select id="ed-section"></select></label>
+    <div class="row">
+      <button id="ed-fillCols">Columns at all grid points</button>
+      <button id="ed-fillBeams">Beams on this level</button>
+    </div>
+  </details>
+
+  <details open id="ed-supSec">
+    <summary>Supports</summary>
+    <div class="note">One row per support condition: its name, the DOFs it holds (global axes) and its nodes. Edit any of them in place; each change is one undo step.</div>
+    <div id="ed-supList"></div>
+    <div class="sub">Add or change supports</div>
+    <label class="field"><span>Nodes (e.g. N21, N24) — or use the Support tool and tap nodes</span><input id="ed-supNodes" autocomplete="off"></label>
+    <label class="field"><span>Condition name (optional)</span><input id="ed-supName" list="ed-supNames" autocomplete="off" placeholder="e.g. Yoke hinge pin"></label>
+    <datalist id="ed-supNames"></datalist>
+    <div class="dofs"><label class="tog"><input type="checkbox" id="ed-sd-ux"> ux</label><label class="tog"><input type="checkbox" id="ed-sd-uy"> uy</label><label class="tog"><input type="checkbox" id="ed-sd-uz"> uz</label><label class="tog"><input type="checkbox" id="ed-sd-rx"> rx</label><label class="tog"><input type="checkbox" id="ed-sd-ry"> ry</label><label class="tog"><input type="checkbox" id="ed-sd-rz"> rz</label></div>
+    <div class="row">
+      <button data-sp="fixed">Fixed</button><button data-sp="pinned">Pinned</button><button data-sp="roller">Vertical only</button>
+      <button id="ed-supSet" class="primary">Apply to nodes</button>
+    </div>
+  </details>
+
+  <details open>
+    <summary>Template</summary>
+    <label class="field"><span>Template</span>
+      <select id="ed-tpl">
+        <option value="rectangle">Rectangle / grillage</option>
+        <option value="portal">Portal frame (2D)</option>
+        <option value="space">Space frame (bays × storeys)</option>
+        <option value="plet">PLET base frame</option>
+        <option value="ilt">ILT (definition to come)</option>
+      </select>
+    </label>
+    <div id="ed-tplFields"></div>
+    <div class="note">Spacings: <code>6, 6, 4</code> or <code>3@6, 4</code>. Replaces the current model; Undo brings it back.</div>
+    <div class="note" id="ed-tplNote"></div>
+    <div class="row"><button id="ed-tplGo">Generate</button><button id="ed-tplReset">Built-in defaults</button></div>
+  </details>
+
+  <details>
+    <summary>Grid and levels</summary>
+    <div class="pair"><label class="field"><span>X spacing (m)</span><input id="ed-gx" autocomplete="off"></label>
+      <label class="field"><span>X start</span><input id="ed-gx0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="pair"><label class="field"><span>Y spacing (m)</span><input id="ed-gy" autocomplete="off"></label>
+      <label class="field"><span>Y start</span><input id="ed-gy0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="pair"><label class="field"><span>Level spacing Z (m)</span><input id="ed-gz" autocomplete="off"></label>
+      <label class="field"><span>Z start</span><input id="ed-gz0" inputmode="decimal" autocomplete="off"></label></div>
+    <div class="row"><button id="ed-gridGo">Apply grid</button></div>
+  </details>
+
+  <details>
+    <summary>Sections</summary>
+    <label class="field"><span>Section</span><select id="ed-secPick"></select></label>
+    <div class="note" id="ed-secUse"></div>
+    <label class="field"><span>Shape</span>
+      <select id="ed-secShape">
+        <option value="RHS">RHS (rectangular hollow)</option>
+        <option value="SHS">SHS (square hollow)</option>
+        <option value="CHS">CHS (pipe)</option>
+        <option value="I">I beam</option>
+        <option value="C">C channel</option>
+        <option value="L">L angle</option>
+      </select>
+    </label>
+    <div id="ed-secDims"></div>
+    <label class="field"><span>Name (blank: from shape and size)</span><input id="ed-secId" autocomplete="off"></label>
+    <div class="row">
+      <button id="ed-secAdd">Add as new</button>
+      <button id="ed-secSave">Save changes</button>
+      <button id="ed-secDel">Delete</button>
+    </div>
+    <div class="note">Sections you add or change are remembered in this browser and offered in new models.</div>
+  </details>
+
+  <details open>
+    <summary>Model</summary>
+    <label class="field"><span>Title</span><input id="ed-title" autocomplete="off"></label>
+    <div class="row">
+      <button id="ed-renumber">Renumber</button>
+      <button id="ed-clear">Clear</button>
+    </div>
+    <div class="row">
+      <button id="ed-copy">Copy YAML</button>
+      <button id="ed-download">Download YAML</button>
+    </div>
+    <label class="field"><span>Model file (YAML)</span><textarea id="ed-yaml" readonly spellcheck="false"></textarea></label>
+  </details>
+</aside>
+
+<dl id="info" hidden></dl>
+<div id="status">Loading…</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

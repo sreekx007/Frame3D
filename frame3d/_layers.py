@@ -17,8 +17,12 @@ Two rules, both enforced by the linter (spec docs/FRAME3D_SPEC.md section
 2. THIRD-PARTY CONFINEMENT. Heavy optional libraries are confined to the
    layers that need them, so that everything up to and including `post` runs
    headless with numpy + scipy + sectionproperties only. A solver run on a
-   server, in CI, or inside a batch study must never pull in VTK or Qt just
-   because some module near the bottom imported a plotting helper.
+   server, in CI, or inside a batch study must never pull in a plotting
+   library just because some module near the bottom imported a helper.
+
+   The 3D viewer is NOT Python: it is the web viewer in `viewer/`
+   (JavaScript, three.js), fed by the bundle `viz` writes. Its own import
+   rule is checked by `tools/check_viewer.py`.
 
 To add a layer: insert it in LAYERS at the right depth. Order IS the rule;
 the index is derived, never written down twice.
@@ -55,15 +59,6 @@ THIRD_PARTY_MIN_LAYER = {
     'sectionproperties': 'section',
     'shapely':           'section',
     'matplotlib':        'viz',
-    'pyvista':           'viz',
-    'pyvistaqt':         'viz',
-    'vtk':               'viz',
-    'vtkmodules':        'viz',
-    'qtpy':              'viz',
-    'PyQt5':             'viz',
-    'PyQt6':             'viz',
-    'PySide6':           'viz',
-    'trame':             'viz',
 }
 
 

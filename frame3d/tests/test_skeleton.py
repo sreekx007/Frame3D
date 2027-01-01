@@ -88,7 +88,7 @@ def test_linter_passes_clean():
     ('element', 'from ..solve import linear  # noqa\n',
      'is an OUTER layer'),
     # rule 2 -- third-party confinement
-    ('post', 'import pyvista as pv  # noqa\n', 'is confined to'),
+    ('post', 'import matplotlib  # noqa\n', 'is confined to'),
     ('model', 'import matplotlib.pyplot as plt  # noqa\n', 'is confined to'),
     ('data', 'from sectionproperties.pre import Geometry  # noqa\n',
      'is confined to'),
@@ -106,7 +106,7 @@ def test_linter_catches_violation(layer, source, expect):
 
 
 @pytest.mark.parametrize('layer, source', [
-    ('viz', 'import pyvista as pv  # noqa\n'),
+    ('viz', 'import matplotlib.pyplot as plt  # noqa\n'),
     ('section', 'from sectionproperties.pre import Geometry  # noqa\n'),
     ('post', 'from sectionproperties.analysis import Section  # noqa\n'),
     ('post', 'from frame3d.element import frame  # noqa\n'),
@@ -126,7 +126,7 @@ def test_linter_allows_legal_import(layer, source):
 
 def test_solver_layers_import_headless():
     """Rule 2's purpose, checked directly: importing every layer up to and
-    including `post` in a fresh interpreter loads no VTK, Qt or matplotlib.
+    including `post` in a fresh interpreter loads no plotting library.
     The linter proves no file NAMES them; this proves nothing reaches them
     indirectly either."""
     code = (

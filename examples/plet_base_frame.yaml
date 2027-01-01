@@ -1,0 +1,98 @@
+# PLET base frame, made by the editor template (spec 8.6.1) with its
+# defaults. Sizes are placeholders, not a design. Regenerate the viewer
+# bundle with: python3 tools/preview_bundle.py examples/plet_base_frame.yaml
+# Frame3D model file (spec 4.5), written by the web editor.
+frame3d: 1
+units: SI
+title: "PLET base frame 8 m x 4 m (template defaults, placeholder sizes)"
+
+# Editor grid, metres. Read by the editor only; the analysis ignores it.
+grid: {x: [-1, 0, 1, 1.5, 3, 4, 5, 7, 8], y: [-2.55, -2.25, -2, 0, 2, 2.25, 2.55], z: [0]}
+
+sections:
+  RHS600x300x20: {shape: RHS, d: 0.6, b: 0.3, t: 0.02}
+  CHS610x25: {shape: CHS, D: 0.61, t: 0.025}
+  CHS324x20: {shape: CHS, D: 0.324, t: 0.02}
+  RHS200x200x12: {shape: RHS, d: 0.2, b: 0.2, t: 0.012}
+
+nodes:
+  N1: [0, -2, 0]
+  N2: [0, 0, 0]
+  N3: [0, 2, 0]
+  N4: [1, -2, 0]
+  N5: [3, -2, 0]
+  N6: [4, -2, 0]
+  N7: [5, -2, 0]
+  N8: [7, -2, 0]
+  N9: [8, -2, 0]
+  N10: [1, 2, 0]
+  N11: [3, 2, 0]
+  N12: [4, 2, 0]
+  N13: [5, 2, 0]
+  N14: [7, 2, 0]
+  N15: [8, 2, 0]
+  N16: [-1, 0, 0]
+  N17: [1.5, 0, 0]
+  N18: [4, -2.55, 0]
+  N19: [4, 2.55, 0]
+  N20: [1, -2.25, 0]
+  N21: [2, -2.25, 0]
+  N22: [3, -2.25, 0]
+  N23: [5, -2.25, 0]
+  N24: [6, -2.25, 0]
+  N25: [7, -2.25, 0]
+  N26: [1, 2.25, 0]
+  N27: [2, 2.25, 0]
+  N28: [3, 2.25, 0]
+  N29: [5, 2.25, 0]
+  N30: [6, 2.25, 0]
+  N31: [7, 2.25, 0]
+
+members:
+  BHB1: {i: N1, j: N2, section: RHS600x300x20, entity: Bulkhead}
+  BHB2: {i: N2, j: N3, section: RHS600x300x20, entity: Bulkhead}
+  SB1: {i: N1, j: N4, section: RHS600x300x20, entity: BaseFrame}
+  SB2: {i: N4, j: N5, section: RHS600x300x20, entity: BaseFrame}
+  SB3: {i: N5, j: N6, section: RHS600x300x20, entity: BaseFrame}
+  SB4: {i: N6, j: N7, section: RHS600x300x20, entity: BaseFrame}
+  SB5: {i: N7, j: N8, section: RHS600x300x20, entity: BaseFrame}
+  SB6: {i: N8, j: N9, section: RHS600x300x20, entity: BaseFrame}
+  SB7: {i: N3, j: N10, section: RHS600x300x20, entity: BaseFrame}
+  SB8: {i: N10, j: N11, section: RHS600x300x20, entity: BaseFrame}
+  SB9: {i: N11, j: N12, section: RHS600x300x20, entity: BaseFrame}
+  SB10: {i: N12, j: N13, section: RHS600x300x20, entity: BaseFrame}
+  SB11: {i: N13, j: N14, section: RHS600x300x20, entity: BaseFrame}
+  SB12: {i: N14, j: N15, section: RHS600x300x20, entity: BaseFrame}
+  EB1: {i: N9, j: N15, section: RHS600x300x20, entity: BaseFrame}
+  BHP1: {i: N16, j: N2, section: CHS610x25, entity: BulkheadPipe}
+  BHP2: {i: N2, j: N17, section: CHS610x25, entity: BulkheadPipe}
+  YH1: {i: N6, j: N18, section: CHS324x20, entity: YokeHinge}
+  YH2: {i: N12, j: N19, section: CHS324x20, entity: YokeHinge}
+  PSC1: {i: N20, j: N21, section: RHS200x200x12, entity: SlideConnector}
+  PSC2: {i: N21, j: N22, section: RHS200x200x12, entity: SlideConnector}
+  PSC3: {i: N23, j: N24, section: RHS200x200x12, entity: SlideConnector}
+  PSC4: {i: N24, j: N25, section: RHS200x200x12, entity: SlideConnector}
+  PSC5: {i: N26, j: N27, section: RHS200x200x12, entity: SlideConnector}
+  PSC6: {i: N27, j: N28, section: RHS200x200x12, entity: SlideConnector}
+  PSC7: {i: N29, j: N30, section: RHS200x200x12, entity: SlideConnector}
+  PSC8: {i: N30, j: N31, section: RHS200x200x12, entity: SlideConnector}
+  PSL1: {i: N4, j: N20, section: RHS200x200x12, entity: SlideConnector}
+  PSL2: {i: N5, j: N22, section: RHS200x200x12, entity: SlideConnector}
+  PSL3: {i: N7, j: N23, section: RHS200x200x12, entity: SlideConnector}
+  PSL4: {i: N8, j: N25, section: RHS200x200x12, entity: SlideConnector}
+  PSL5: {i: N10, j: N26, section: RHS200x200x12, entity: SlideConnector}
+  PSL6: {i: N11, j: N28, section: RHS200x200x12, entity: SlideConnector}
+  PSL7: {i: N13, j: N29, section: RHS200x200x12, entity: SlideConnector}
+  PSL8: {i: N14, j: N31, section: RHS200x200x12, entity: SlideConnector}
+
+supports:
+  N18: {fix: [ux, uy, uz], name: "Yoke hinge pin"}
+  N19: {fix: [ux, uy, uz], name: "Yoke hinge pin"}
+  N21: {fix: [uz], name: "Slider bearing"}
+  N24: {fix: [uz], name: "Slider bearing"}
+  N27: {fix: [uz], name: "Slider bearing"}
+  N30: {fix: [uz], name: "Slider bearing"}
+
+# E in Pa. Members without a material use the only one here.
+materials:
+  Steel: {E: 210000000000, nu: 0.3}

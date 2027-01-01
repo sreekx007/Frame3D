@@ -5,7 +5,9 @@ OWNS
     section 4.5).
   * Results file writer and reader: one .npz for arrays plus a .json
     manifest (spec section 8.4).
-  * CLI: `python -m frame3d run model.yaml`, `... view results/`,
+  * CLI: `python -m frame3d run model.yaml`,
+    `... bundle results/ [--artifact]` (writes the viewer bundle),
+    `... view results/` (serves `viewer/` locally with the bundle),
     `... sheet results/ --case LC1`.
 
 DOES NOT OWN

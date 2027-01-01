@@ -1,0 +1,6 @@
+{
+  "//": "No dependencies. Declares ES modules for node --test (spec 8.3); three.js is loaded by URL in index.html, not from npm.",
+  "name": "frame3d-viewer",
+  "private": true,
+  "type": "module"
+}
