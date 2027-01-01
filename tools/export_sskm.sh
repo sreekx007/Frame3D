@@ -14,6 +14,8 @@
 #      page's import map at it, so the page loads nothing from other
 #      sites, like the other SSKM tools (js-yaml is vendored the same way);
 #   3. adds a link back to the SSKM tools page and the SSKM accent colour.
+#   4. asks search engines not to list the page, like the other SSKM tools
+#      until they are announced.
 # The three.js files come from <three-package-dir> (an extracted
 # `npm pack three@<version>`) or, if not given, from `npm pack`.
 set -euo pipefail
@@ -53,6 +55,7 @@ cdn = f'https://cdn.jsdelivr.net/npm/three@{ver}/'
 assert s.count(cdn) == 2, 'import map not as expected'
 s = s.replace(cdn + 'build/three.module.js', '../vendor/three/three.module.js')
 s = s.replace(cdn + 'examples/jsm/', '../vendor/three/addons/')
+s = s.replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="robots" content="noindex">', 1)
 s = s.replace('<title>Frame3D Viewer</title>', '<title>Frame analysis · SSKM tools</title>')
 s = s.replace('<header>\n', '<header>\n  <a id="sskmHome" href="../index.html" title="All SSKM tools">← SSKM tools</a>\n', 1)
 s = s.replace('</style>', '  /* SSKM-Tools copy (tools/export_sskm.sh in Frame3D). */\n'
